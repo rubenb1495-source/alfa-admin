@@ -59,7 +59,7 @@ from app.modelos_logistica import (
     TipoTercero,
 )
 from app.rutas.logistica import calcular_stock_componente, generar_correlativo
-from app.rutas.tasas import obtener_fecha_hoy
+from app.rutas.tasas import obtener_fecha_hoy, obtener_tasa_vigente_bd
 from app.seguridad import obtener_usuario_actual, puede_ver_costos, requerir_admin, requerir_escritura_operativa
 from app.servicios.pdf_nota import generar_pdf_nota_entrega
 
@@ -138,7 +138,7 @@ def evaluar_venta(
             detail=f"La sucursal '{sucursal.nombre}' está CERRADA. No se permiten nuevas ventas.",
         )
 
-    tasa_dia = bd.query(TasaDiaria).filter(TasaDiaria.fecha == fecha_op).first()
+    tasa_dia = obtener_tasa_vigente_bd(bd, fecha_op)
     ultima_tasa = bd.query(TasaDiaria).order_by(TasaDiaria.fecha.desc()).first()
 
     tasa_bcv = tasa_dia.tasa_bcv if tasa_dia else Decimal("0")

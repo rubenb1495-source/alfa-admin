@@ -65,13 +65,17 @@ ROLES_REEMBOLSO = {RolUsuario.ADMINISTRACION.value, RolUsuario.DIRECCION.value}
 
 
 def _obtener_tasa_actual(bd: Session, fecha_ref: date) -> tuple[Decimal, Decimal, Decimal]:
-    """Devuelve (tasa_bcv, tasa_usdt, recargo_pct) usando la tasa del día o la más reciente."""
-    tasa = (
-        bd.query(TasaDiaria)
-        .filter(TasaDiaria.fecha <= fecha_ref)
-        .order_by(TasaDiaria.fecha.desc())
-        .first()
-    )
+    """Devuelve (tasa_bcv, tasa_usdt, recargo_pct) usando la tasa vigente (próximo día hábil en fines de semana) o la más reciente."""
+    from app.rutas.tasas import obtener_tasa_vigente_bd
+
+    tasa = obtener_tasa_vigente_bd(bd, fecha_ref)
+    if tasa is None:
+        tasa = (
+            bd.query(TasaDiaria)
+            .filter(TasaDiaria.fecha <= fecha_ref)
+            .order_by(TasaDiaria.fecha.desc())
+            .first()
+        )
     if tasa is None:
         return Decimal("0"), Decimal("0"), Decimal("20")
     return tasa.tasa_bcv, tasa.tasa_usdt, tasa.recargo_porcentaje

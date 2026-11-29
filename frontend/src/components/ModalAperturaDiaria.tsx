@@ -34,6 +34,9 @@ export default function ModalAperturaDiaria({
   const [tasaUsdt, setTasaUsdt] = useState(
     tasaHoy.tasa_usdt !== null ? String(tasaHoy.tasa_usdt) : ""
   );
+  const [fechaValorBcv, setFechaValorBcv] = useState(
+    tasaHoy.fecha_valor_bcv || tasaHoy.fecha || ""
+  );
   const [porcentajeRecargo, setPorcentajeRecargo] = useState(
     !bloqueante && tasaHoy.recargo_porcentaje !== null
       ? String(tasaHoy.recargo_porcentaje)
@@ -131,6 +134,7 @@ export default function ModalAperturaDiaria({
             porcentaje_recargo: recargoNum,
             tasa_bcv: bcvNum,
             tasa_usdt: usdtNum,
+            fecha_valor_bcv: fechaValorBcv || null,
           }),
         }
       );
@@ -231,6 +235,37 @@ export default function ModalAperturaDiaria({
               Refrescar tasas
             </button>
           </div>
+
+          {/* Aviso de Tasa BCV próximo día hábil en fines de semana */}
+          {(tasaHoy.es_fin_de_semana || tasaHoy.etiqueta_vigencia_bcv) && (
+            <div
+              className={`rounded-xl border p-3 text-xs space-y-2 ${
+                tasaHoy.requiere_verificacion_bcv
+                  ? "bg-amber-50 border-amber-300 text-amber-950"
+                  : "bg-[#EDF3FA] border-[#003566]/20 text-[#001D3D]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black">
+                  {tasaHoy.requiere_verificacion_bcv
+                    ? "⚠️ Verificar tasa BCV del próximo día hábil"
+                    : `📅 Tasa BCV vigente (${tasaHoy.etiqueta_vigencia_bcv})`}
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                  <span>Fecha valor:</span>
+                  <input
+                    type="date"
+                    value={fechaValorBcv}
+                    onChange={(e) => setFechaValorBcv(e.target.value)}
+                    className="px-2 py-0.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[11px]"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] leading-relaxed">
+                A partir del sábado se aplica automáticamente la tasa BCV del próximo día hábil bancario (lunes o siguiente hábil si es feriado).
+              </p>
+            </div>
+          )}
 
           {error && (
             <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">

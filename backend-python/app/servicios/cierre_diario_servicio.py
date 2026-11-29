@@ -522,10 +522,11 @@ def generar_mensaje_whatsapp_cierre(
         op = snapshot.get("operacion_general") or {}
         cashea = op.get("cashea_dia") or {}
 
+        vig_bcv = f" ({j['etiqueta_vigencia_bcv']})" if j.get("etiqueta_vigencia_bcv") else ""
         lineas = [
             "🏦 *CIERRE DIARIO — ADMINISTRACIÓN GENERAL (CONSOLIDADO)*",
             f"📅 Fecha: *{j['fecha']}*",
-            f"💱 Tasas: BCV {_bs(j['tasa_bcv'])} | USDT {_bs(j['tasa_usdt'])} | Recargo {j['porcentaje_recargo']}%",
+            f"💱 Tasas: BCV {_bs(j['tasa_bcv'])}{vig_bcv} | USDT {_bs(j['tasa_usdt'])} | Recargo {j['porcentaje_recargo']}%",
             "",
             "📊 *RESUMEN POR TIENDA Y ADMINISTRACIÓN:*",
         ]
@@ -622,11 +623,12 @@ def generar_mensaje_whatsapp_cierre(
 
     # Mensaje estrictamente de TIENDA (sin costos internos, sin comisiones, sin finanzas globales)
     sede_titulo = (j.get("sucursal_nombre") or "TIENDA").upper()
+    vig_bcv_t = f" ({j['etiqueta_vigencia_bcv']})" if j.get("etiqueta_vigencia_bcv") else ""
     lineas = [
         f"🏪 *CIERRE DIARIO — {sede_titulo}*",
         f"📅 Fecha: *{j['fecha']}*",
         f"👤 Encargado: *{j.get('encargado_sugerido_nombre') or 'No asignado'}*",
-        f"💱 Tasas: BCV {_bs(j['tasa_bcv'])} | USDT {_bs(j['tasa_usdt'])} | Recargo {j['porcentaje_recargo']}%",
+        f"💱 Tasas: BCV {_bs(j['tasa_bcv'])}{vig_bcv_t} | USDT {_bs(j['tasa_usdt'])} | Recargo {j['porcentaje_recargo']}%",
         "",
         "🛒 *VENTAS DEL DÍA:*",
         f"• Total ventas: *{v['cantidad_total']}* ({_usd(v['total_promo_usd'])} Promo)",

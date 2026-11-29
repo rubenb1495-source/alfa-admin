@@ -103,6 +103,7 @@ class TasaDiaria(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     fecha: Mapped[date] = mapped_column(Date, unique=True, index=True, nullable=False)
+    fecha_valor_bcv: Mapped[date | None] = mapped_column(Date, nullable=True)
     tasa_bcv: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     tasa_usdt: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     recargo_porcentaje: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)

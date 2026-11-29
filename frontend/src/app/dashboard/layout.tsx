@@ -580,6 +580,11 @@ export default function DisenoDashboard({
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 border border-gray-200/80 text-[#000814] font-bold">
                     <span className="text-gray-500 font-medium">BCV</span>
                     {formatearBs(tasaHoy.tasa_bcv)}
+                    {tasaHoy.etiqueta_vigencia_bcv && (
+                      <span className="text-[10px] font-bold text-[#003566] bg-[#EDF3FA] px-1.5 py-0.5 rounded-md">
+                        ({tasaHoy.etiqueta_vigencia_bcv})
+                      </span>
+                    )}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 border border-gray-200/80 text-[#000814] font-bold">
                     <span className="text-gray-500 font-medium">USDT</span>

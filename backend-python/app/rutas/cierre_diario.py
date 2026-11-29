@@ -95,13 +95,20 @@ def calcular_snapshot_cierre_diario(
     )
 
     # 1. Datos de Jornada: Tasas del día + Encargados de Tienda disponibles
-    tasa = bd.query(TasaDiaria).filter(TasaDiaria.fecha == fecha_obj).first()
+    from app.rutas.tasas import obtener_tasa_vigente_bd
+    from app.servicios.tasas_externas import calcular_fecha_valor_bcv, formatear_etiqueta_vigencia_bcv
+
+    tasa = obtener_tasa_vigente_bd(bd, fecha_obj)
     if tasa is None:
         tasa = bd.query(TasaDiaria).order_by(TasaDiaria.fecha.desc()).first()
 
     tasa_bcv = float(tasa.tasa_bcv) if tasa else 0.0
     tasa_usdt = float(tasa.tasa_usdt) if tasa else 0.0
     pct_recargo = float(tasa.recargo_porcentaje) if tasa else 0.0
+    fecha_valor_bcv = (
+        getattr(tasa, "fecha_valor_bcv", None) if tasa else None
+    ) or calcular_fecha_valor_bcv(fecha_obj)
+    etiqueta_vigencia_bcv = formatear_etiqueta_vigencia_bcv(fecha_obj, fecha_valor_bcv)
 
     encargados = (
         bd.query(Usuario)
@@ -621,6 +628,8 @@ def calcular_snapshot_cierre_diario(
             "tasa_bcv": tasa_bcv,
             "tasa_usdt": tasa_usdt,
             "porcentaje_recargo": pct_recargo,
+            "fecha_valor_bcv": fecha_valor_bcv.isoformat() if fecha_valor_bcv else None,
+            "etiqueta_vigencia_bcv": etiqueta_vigencia_bcv,
             "ya_cerrado": cierre_prev is not None,
             "cierre_existente_id": cierre_prev.id if cierre_prev else None,
             "observaciones_guardadas": cierre_prev.observaciones if cierre_prev else "",

@@ -131,6 +131,29 @@ export default function PaginaTasas() {
       </div>
 
       {/* Alerta si falta la tasa de hoy */}
+      {tasaHoy && (tasaHoy.es_fin_de_semana || tasaHoy.etiqueta_vigencia_bcv) && (
+        <div
+          className={`flex items-start gap-3 p-4 rounded-2xl border ${
+            tasaHoy.requiere_verificacion_bcv
+              ? "bg-amber-50 border-amber-300 text-amber-950"
+              : "bg-[#EDF3FA] border-[#003566]/20 text-[#001D3D]"
+          }`}
+        >
+          <Calendar className="w-5 h-5 mt-0.5 shrink-0 text-[#003566]" />
+          <div className="text-xs space-y-0.5">
+            <p className="font-black text-sm">
+              {tasaHoy.requiere_verificacion_bcv
+                ? "Verificar tasa BCV del próximo día hábil"
+                : `Tasa BCV: ${tasaHoy.tasa_bcv !== null ? formatearBs(tasaHoy.tasa_bcv) : "—"} (${tasaHoy.etiqueta_vigencia_bcv})`}
+            </p>
+            <p className="text-slate-600">
+              Operación de fin de semana ({tasaHoy.fecha}) · Fecha valor BCV aplicada:{" "}
+              <strong>{tasaHoy.fecha_valor_bcv || "—"}</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
       {tasaHoy && !tasaHoy.permite_bolivares && (
         <div className="flex items-start gap-3 p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-800">
           <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-red-600" />
