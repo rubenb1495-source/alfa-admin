@@ -44,6 +44,7 @@ from app.modelos_finanzas import (
     TipoPrecioInstrumento,
     Venta,
     VentaDetalle,
+    VueltoPagoMovil,
 )
 from app.modelos_logistica import (
     Compra,
@@ -515,7 +516,14 @@ def serializar_venta(venta: Venta, incluir_costos: bool) -> dict[str, Any]:
             }
             for p in venta.pagos
         ],
+        "vuelto_pago_movil": None,
     }
+    vueltos_lista = getattr(venta, "vueltos_pm", None) or []
+    vuelto_activo = next((v for v in vueltos_lista if v.estado != "ANULADO"), None)
+    if vuelto_activo is not None:
+        from app.rutas.vueltos import serializar_vuelto_pm
+
+        datos["vuelto_pago_movil"] = serializar_vuelto_pm(vuelto_activo)
     if incluir_costos:
         total_costo = sum((d.costo_total_snapshot_usd for d in venta.detalles), Decimal("0"))
         total_real = sum((p.usd_real for p in venta.pagos if not p.anulado), Decimal("0"))
@@ -702,6 +710,9 @@ def listar_ventas(
         joinedload(Venta.detalles).joinedload(VentaDetalle.equipo),
         joinedload(Venta.detalles).joinedload(VentaDetalle.articulo),
         joinedload(Venta.pagos).joinedload(Pago.instrumento),
+        joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.cuenta_salida),
+        joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.sucursal),
+        joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.solicitado_por),
     )
     if sucursal_id is not None:
         consulta = consulta.filter(Venta.sucursal_id == sucursal_id)
@@ -731,6 +742,80 @@ def crear_venta(
         vuelto_usd=datos.vuelto_usd,
         validar_disponibilidad=True,
     )
+
+    # Vuelto en Bolívares por Pago Móvil (a Tasa USDT): se recibe monto bruto y se genera solicitud PENDIENTE
+    vuelto_pm_entrada = (
+        datos.vuelto_pago_movil
+        if (datos.vuelto_pago_movil is not None and datos.vuelto_pago_movil.activo)
+        else None
+    )
+    vuelto_pm_usd = Decimal("0")
+    vuelto_pm_tasa_usdt = Decimal("0")
+    vuelto_pm_bs = Decimal("0")
+    vuelto_pm_monto_recibido = Decimal("0")
+    vuelto_pm_monto_venta = Decimal("0")
+    vuelto_pm_metodo = ""
+
+    if vuelto_pm_entrada is not None:
+        vuelto_pm_monto_venta = (
+            Decimal(calc["total_regular_usd"] or 0)
+            if calc["usa_cashea"]
+            else Decimal(calc["total_promo_usd"] or 0)
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        total_recibido_pagos = sum(
+            (Decimal(p["usd_nominal"] or 0) for p in calc["pagos"]),
+            Decimal("0"),
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        vuelto_pm_monto_recibido = (
+            Decimal(vuelto_pm_entrada.monto_recibido_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if vuelto_pm_entrada.monto_recibido_usd is not None
+            else total_recibido_pagos
+        )
+
+        if vuelto_pm_entrada.vuelto_usd is not None:
+            vuelto_pm_usd = Decimal(vuelto_pm_entrada.vuelto_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            vuelto_pm_usd = (vuelto_pm_monto_recibido - vuelto_pm_monto_venta).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+
+        if vuelto_pm_usd <= Decimal("0"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El monto recibido debe ser mayor al total de la venta para registrar un vuelto en Bs.",
+            )
+
+        vuelto_pm_tasa_usdt = (
+            Decimal(vuelto_pm_entrada.tasa_usdt_aplicada)
+            if vuelto_pm_entrada.tasa_usdt_aplicada is not None
+            else Decimal(calc["tasa_usdt"] or 0)
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if vuelto_pm_tasa_usdt <= Decimal("0"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Debe existir una Tasa USDT válida del día para calcular el vuelto en Bolívares.",
+            )
+
+        vuelto_pm_bs = (vuelto_pm_usd * vuelto_pm_tasa_usdt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        vuelto_pm_metodo = (vuelto_pm_entrada.metodo_recibido or "").strip()
+        if not vuelto_pm_metodo and calc["pagos"]:
+            vuelto_pm_metodo = ", ".join(
+                dict.fromkeys(p["instrumento"].nombre for p in calc["pagos"] if p.get("instrumento"))
+            )
+
+        # Re-evaluar cuadre descontando el vuelto en Bs para que el estado de la venta refleje el neto
+        calc = evaluar_venta(
+            bd=bd,
+            sucursal_id=datos.sucursal_id,
+            fecha_op=fecha_op,
+            items=datos.items,
+            pagos=datos.pagos,
+            recargo_especial=datos.recargo_especial,
+            vuelto_usd=datos.vuelto_usd + vuelto_pm_usd,
+            validar_disponibilidad=True,
+        )
 
     # Validación obligatoria de cargador cuando la venta incluye al menos un Equipo
     tiene_equipo_en_venta = False
@@ -1052,6 +1137,50 @@ def crear_venta(
             cot_origen.estado = EstadoCotizacion.CONVERTIDA.value
             cot_origen.venta_id = venta.id
 
+    # Si la venta genera Vuelto en Bs por Pago Móvil, crear solicitud PENDIENTE y contabilizar cuenta puente 2.1.05
+    if vuelto_pm_entrada is not None and vuelto_pm_usd > Decimal("0"):
+        from datetime import datetime as _dt
+        from app.rutas.vueltos import (
+            ahora_caracas,
+            asegurar_cuenta_vueltos_por_pagar,
+            calcular_fecha_limite_pago,
+        )
+
+        ahora_c = ahora_caracas()
+        fecha_sol_dt = _dt(
+            fecha_op.year,
+            fecha_op.month,
+            fecha_op.day,
+            ahora_c.hour,
+            ahora_c.minute,
+            ahora_c.second,
+            tzinfo=ahora_c.tzinfo,
+        )
+        fecha_lim_dt = calcular_fecha_limite_pago(fecha_sol_dt)
+        codigo_vlt = generar_correlativo_corto(bd, VueltoPagoMovil, VueltoPagoMovil.codigo, "VLT")
+        bd.add(
+            VueltoPagoMovil(
+                codigo=codigo_vlt,
+                venta_id=venta.id,
+                sucursal_id=datos.sucursal_id,
+                solicitado_por_id=datos.asesor_id or usuario_actual.id,
+                metodo_recibido=vuelto_pm_metodo[:120],
+                monto_venta_usd=vuelto_pm_monto_venta,
+                monto_recibido_usd=vuelto_pm_monto_recibido,
+                vuelto_usd=vuelto_pm_usd,
+                tasa_usdt_aplicada=vuelto_pm_tasa_usdt,
+                vuelto_bs=vuelto_pm_bs,
+                cliente_banco=vuelto_pm_entrada.cliente_banco.strip(),
+                cliente_telefono=vuelto_pm_entrada.cliente_telefono.strip(),
+                cliente_cedula=vuelto_pm_entrada.cliente_cedula.strip(),
+                cliente_titular=vuelto_pm_entrada.cliente_titular.strip(),
+                estado="PENDIENTE",
+                fecha_solicitud=fecha_sol_dt,
+                fecha_limite_pago=fecha_lim_dt,
+            )
+        )
+        asegurar_cuenta_vueltos_por_pagar(bd)
+
     # Asiento contable automático de la venta (Ingresos, COGS e impacto de comisiones)
     from app.servicios.contabilidad import crear_asiento_contable
 
@@ -1059,12 +1188,32 @@ def crear_venta(
     saldo_cxc_usd = Decimal(calc["falta_usd_promo"] or 0) if calc["estado"] == EstadoVenta.CON_SALDO.value else Decimal("0")
     cobrado_usd = max(Decimal("0"), total_vta_usd - saldo_cxc_usd)
     lineas_vta: list[dict[str, Any]] = []
-    if cobrado_usd > 0:
-        lineas_vta.append({"cuenta_codigo": "1.1.01", "debe_usd": cobrado_usd, "haber_usd": Decimal("0"), "nota": f"Cobro {numero_venta}"})
+    if cobrado_usd + vuelto_pm_usd > 0:
+        lineas_vta.append(
+            {
+                "cuenta_codigo": "1.1.01",
+                "debe_usd": (cobrado_usd + vuelto_pm_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                "haber_usd": Decimal("0"),
+                "nota": (
+                    f"Cobro bruto {numero_venta} (incl. vuelto PM ${vuelto_pm_usd})"
+                    if vuelto_pm_usd > 0
+                    else f"Cobro {numero_venta}"
+                ),
+            }
+        )
     if saldo_cxc_usd > 0:
         lineas_vta.append({"cuenta_codigo": "1.1.02", "debe_usd": saldo_cxc_usd, "haber_usd": Decimal("0"), "nota": f"CxC {numero_venta}"})
     if total_vta_usd > 0:
         lineas_vta.append({"cuenta_codigo": "4.1.01", "debe_usd": Decimal("0"), "haber_usd": total_vta_usd, "nota": f"Ingreso {numero_venta}"})
+    if vuelto_pm_usd > 0:
+        lineas_vta.append(
+            {
+                "cuenta_codigo": "2.1.05",
+                "debe_usd": Decimal("0"),
+                "haber_usd": vuelto_pm_usd,
+                "nota": f"Vuelto por Pagar (PM Bs {vuelto_pm_bs}) {numero_venta}",
+            }
+        )
 
     costo_eq_vta = sum((Decimal(d["costo_total_snapshot_usd"] or 0) for d in calc["detalles"] if d["equipo"] is not None), Decimal("0"))
     costo_comp_vta = sum((Decimal(d["costo_total_snapshot_usd"] or 0) for d in calc["detalles"] if d["equipo"] is None), Decimal("0"))
@@ -1145,6 +1294,9 @@ def crear_venta(
             joinedload(Venta.detalles).joinedload(VentaDetalle.equipo),
             joinedload(Venta.detalles).joinedload(VentaDetalle.articulo),
             joinedload(Venta.pagos).joinedload(Pago.instrumento),
+            joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.cuenta_salida),
+            joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.sucursal),
+            joinedload(Venta.vueltos_pm).joinedload(VueltoPagoMovil.solicitado_por),
         )
         .filter(Venta.id == venta.id)
         .first()

@@ -511,6 +511,94 @@ export default function PaginaCierreDiario() {
                 copiadoOk={copiadoOk}
               />
 
+              {/* Sección dedicada: Vueltos en Bs (Pago Móvil — Tasa USDT) */}
+              {cierre.vueltos_pago_movil &&
+                cierre.vueltos_pago_movil.items.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                    <div className="px-5 py-3.5 bg-[#EDF3FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-black text-[#001D3D]">
+                          Vueltos en Bs (Pago Móvil — Tasa USDT)
+                        </h3>
+                        <p className="text-[11px] text-slate-600">
+                          Pagados: {cierre.vueltos_pago_movil.total_pagados} (Bs{" "}
+                          {cierre.vueltos_pago_movil.pagado_hoy_bs.toLocaleString("es-VE", {
+                            minimumFractionDigits: 2,
+                          })}
+                          ) · Pendientes:{" "}
+                          {cierre.vueltos_pago_movil.total_pendientes} (Bs{" "}
+                          {cierre.vueltos_pago_movil.pendiente_bs.toLocaleString("es-VE", {
+                            minimumFractionDigits: 2,
+                          })}
+                          )
+                        </p>
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="px-4 py-2.5"># Nota / Código</th>
+                            <th className="px-4 py-2.5">Tienda</th>
+                            <th className="px-4 py-2.5 text-right">Vuelto USD</th>
+                            <th className="px-4 py-2.5 text-right">Tasa USDT</th>
+                            <th className="px-4 py-2.5 text-right">Monto Bs</th>
+                            <th className="px-4 py-2.5">Banco de Salida</th>
+                            <th className="px-4 py-2.5">Referencia</th>
+                            <th className="px-4 py-2.5">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {cierre.vueltos_pago_movil.items.map((vp) => (
+                            <tr key={vp.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 font-mono font-bold text-[#003566]">
+                                {vp.numero_nota} ({vp.codigo})
+                                {vp.es_de_dia_anterior && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-sans">
+                                    Día anterior
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5">{vp.sucursal_nombre}</td>
+                              <td className="px-4 py-2.5 text-right font-semibold">
+                                {formatearUsd(vp.vuelto_usd)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                Bs {vp.tasa_usdt_aplicada.toFixed(2)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-black text-emerald-700">
+                                Bs{" "}
+                                {vp.vuelto_bs.toLocaleString("es-VE", {
+                                  minimumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {vp.cuenta_salida_nombre || "—"}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono">
+                                {vp.referencia_pago || "—"}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    vp.estado === "PAGADO"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : vp.esta_vencido
+                                      ? "bg-red-600 text-white"
+                                      : "bg-amber-100 text-amber-900"
+                                  }`}
+                                >
+                                  {vp.etiqueta_estado}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
               {/* 5 Tarjetas KPI Operativas */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 border-t-2 border-t-[#003566]">

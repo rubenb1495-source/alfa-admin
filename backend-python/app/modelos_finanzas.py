@@ -167,6 +167,7 @@ class Venta(Base):
     detalles = relationship("VentaDetalle", back_populates="venta", cascade="all, delete-orphan")
     pagos = relationship("Pago", back_populates="venta")
     cuentas_por_cobrar = relationship("CuentaPorCobrar", back_populates="venta")
+    vueltos_pm = relationship("VueltoPagoMovil", back_populates="venta")
 
 
 class VentaDetalle(Base):
@@ -492,3 +493,51 @@ class CuentaPorPagar(Base):
     origen_tipo: Mapped[str] = mapped_column(String(40), default="FACTURA", nullable=False)
     origen_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class EstadoVueltoPagoMovil(str, Enum):
+    PENDIENTE = "PENDIENTE"
+    PAGADO = "PAGADO"
+    ANULADO = "ANULADO"
+
+
+class VueltoPagoMovil(Base):
+    __tablename__ = "vueltos_pago_movil"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    codigo: Mapped[str] = mapped_column(String(24), unique=True, index=True, nullable=False)
+    venta_id: Mapped[int] = mapped_column(ForeignKey("ventas.id"), index=True, nullable=False)
+    sucursal_id: Mapped[int] = mapped_column(ForeignKey("sucursales.id"), index=True, nullable=False)
+    solicitado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+
+    metodo_recibido: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    monto_venta_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    monto_recibido_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    vuelto_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    tasa_usdt_aplicada: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    vuelto_bs: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)
+
+    cliente_banco: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    cliente_telefono: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    cliente_cedula: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    cliente_titular: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+
+    estado: Mapped[str] = mapped_column(
+        String(20), default=EstadoVueltoPagoMovil.PENDIENTE.value, index=True, nullable=False
+    )
+    fecha_solicitud: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
+    )
+    fecha_limite_pago: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+
+    cuenta_salida_id: Mapped[int | None] = mapped_column(ForeignKey("instrumentos_financieros.id"), nullable=True)
+    referencia_pago: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    comprobante_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    fecha_pago: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pagado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+
+    venta = relationship("Venta", back_populates="vueltos_pm")
+    sucursal = relationship("Sucursal")
+    solicitado_por = relationship("Usuario", foreign_keys=[solicitado_por_id])
+    cuenta_salida = relationship("InstrumentoFinanciero", foreign_keys=[cuenta_salida_id])
+    pagado_por = relationship("Usuario", foreign_keys=[pagado_por_id])

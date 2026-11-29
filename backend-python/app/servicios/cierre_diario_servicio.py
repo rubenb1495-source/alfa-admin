@@ -590,6 +590,23 @@ def generar_mensaje_whatsapp_cierre(
             ]
         )
 
+        vueltos_pm = snapshot.get("vueltos_pago_movil") or {}
+        if vueltos_pm.get("items"):
+            lineas.append("")
+            lineas.append(
+                f"💸 *VUELTOS EN BS (PAGO MÓVIL — TASA USDT):* "
+                f"{vueltos_pm.get('total_pagados', 0)} pagados / {vueltos_pm.get('total_pendientes', 0)} pendientes"
+            )
+            for vp in vueltos_pm["items"]:
+                banco_txt = vp.get("cuenta_salida_nombre") or "Pendiente"
+                ref_txt = f"Ref {vp['referencia_pago']}" if vp.get("referencia_pago") else "Sin ref."
+                extra_ant = " [Día anterior]" if vp.get("es_de_dia_anterior") else ""
+                lineas.append(
+                    f"• {vp['numero_nota']} ({vp['sucursal_nombre']}){extra_ant}: "
+                    f"{_usd(vp['vuelto_usd'])} × {_bs(vp['tasa_usdt_aplicada'])} = *{_bs(vp['vuelto_bs'])}* | "
+                    f"{banco_txt} ({ref_txt}) · *{vp['etiqueta_estado']}*"
+                )
+
         cajas_liq = [c for c in cajas if c["es_liquidez"] and (c["saldo_final"] != 0 or c["entradas"] != 0 or c["salidas"] != 0)]
         if cajas_liq:
             lineas.append("")
@@ -641,6 +658,23 @@ def generar_mensaje_whatsapp_cierre(
             f"• Recibidos hoy: {len(gar['recibidas_hoy'])} | Resueltos hoy: {len(gar['resueltas_hoy'])} | Pendientes: {gar['pendientes']['total']}",
         ]
     )
+
+    vueltos_pm = snapshot.get("vueltos_pago_movil") or {}
+    if vueltos_pm.get("items"):
+        lineas.append("")
+        lineas.append(
+            f"💸 *VUELTOS EN BS (PAGO MÓVIL — TASA USDT):* "
+            f"{vueltos_pm.get('total_pagados', 0)} pagados / {vueltos_pm.get('total_pendientes', 0)} pendientes"
+        )
+        for vp in vueltos_pm["items"]:
+            banco_txt = vp.get("cuenta_salida_nombre") or "Pendiente"
+            ref_txt = f"Ref {vp['referencia_pago']}" if vp.get("referencia_pago") else "Sin ref."
+            extra_ant = " [Día anterior]" if vp.get("es_de_dia_anterior") else ""
+            lineas.append(
+                f"• {vp['numero_nota']} ({vp['sucursal_nombre']}){extra_ant}: "
+                f"{_usd(vp['vuelto_usd'])} × {_bs(vp['tasa_usdt_aplicada'])} = *{_bs(vp['vuelto_bs'])}* | "
+                f"{banco_txt} ({ref_txt}) · *{vp['etiqueta_estado']}*"
+            )
 
     if asesores:
         lineas.append("")

@@ -185,6 +185,15 @@ export default function PaginaNuevaVentaPOS() {
   const [ventaCreada, setVentaCreada] = useState<VentaResumen | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [abriendoPdf, setAbriendoPdf] = useState(false);
+
+  // Panel compacto de Vuelto en Bs por Pago Móvil (a Tasa USDT)
+  const [darVueltoBs, setDarVueltoBs] = useState(false);
+  const [vueltoRecibidoUsd, setVueltoRecibidoUsd] = useState("");
+  const [vueltoBanco, setVueltoBanco] = useState("");
+  const [vueltoTelefono, setVueltoTelefono] = useState("");
+  const [vueltoCedula, setVueltoCedula] = useState("");
+  const [vueltoTitular, setVueltoTitular] = useState("");
+  const [copiadoVueltoWa, setCopiadoVueltoWa] = useState(false);
   const inicioPosRef = useRef<HTMLDivElement | null>(null);
   const panelPostVentaRef = useRef<HTMLDivElement | null>(null);
 
@@ -766,6 +775,51 @@ export default function PaginaNuevaVentaPOS() {
           }
         : null;
 
+    const tasaUsdtVuelto = simulacion?.tasa_usdt || tasaHoy?.tasa_usdt || 0;
+    const totalVentaVuelto =
+      simulacion?.usa_cashea || usaCasheaLocal
+        ? simulacion?.total_regular_usd || totalRegularLocal
+        : simulacion?.total_promo_usd || basePromoComisionable;
+    const sumaPagosDivisa = redondear2(
+      pagosValidos.reduce((acc, p) => {
+        const inst = mapaInstrumentos.get(String(p.instrumento_id));
+        if (inst && inst.moneda !== "BS" && !esInstrumentoCashea(inst)) {
+          return acc + Number(p.monto_moneda_origen || 0);
+        }
+        return acc;
+      }, 0)
+    );
+    const montoRecibidoVueltoNum = vueltoRecibidoUsd.trim()
+      ? Number(vueltoRecibidoUsd)
+      : sumaPagosDivisa;
+    const vueltoUsdFinal = redondear2(
+      Math.max(0, montoRecibidoVueltoNum - totalVentaVuelto)
+    );
+
+    if (darVueltoBs) {
+      if (vueltoUsdFinal <= 0) {
+        setError(
+          "Para dar vuelto en Bs, el monto recibido en divisas debe ser mayor al total de la venta."
+        );
+        return;
+      }
+      if (tasaUsdtVuelto <= 0) {
+        setError("No hay Tasa USDT del día cargada para calcular el vuelto en Bs.");
+        return;
+      }
+      if (
+        !vueltoBanco.trim() ||
+        !vueltoTelefono.trim() ||
+        !vueltoCedula.trim() ||
+        !vueltoTitular.trim()
+      ) {
+        setError(
+          "Completa Banco, Teléfono, Cédula/RIF y Titular del cliente para el Pago Móvil del vuelto."
+        );
+        return;
+      }
+    }
+
     setGuardando(true);
     try {
       const creada = await solicitarApi<VentaResumen>("/api/ventas", {
@@ -788,6 +842,18 @@ export default function PaginaNuevaVentaPOS() {
             descripcion_servicio: (c.descripcion_servicio ?? "").trim(),
           })),
           pagos: pagosValidos,
+          vuelto_pago_movil: darVueltoBs
+            ? {
+                activo: true,
+                monto_recibido_usd: montoRecibidoVueltoNum,
+                vuelto_usd: vueltoUsdFinal,
+                tasa_usdt_aplicada: tasaUsdtVuelto,
+                cliente_banco: vueltoBanco.trim(),
+                cliente_telefono: vueltoTelefono.trim(),
+                cliente_cedula: vueltoCedula.trim(),
+                cliente_titular: vueltoTitular.trim(),
+              }
+            : null,
           queda_con_saldo: quedaConSaldo,
           sin_cargador: requiereAlertaCargador && sinCargadorAutorizado,
           motivo_sin_cargador:
@@ -857,6 +923,13 @@ export default function PaginaNuevaVentaPOS() {
     setVentaCreada(null);
     setCopiado(false);
     setError(null);
+    setDarVueltoBs(false);
+    setVueltoRecibidoUsd("");
+    setVueltoBanco("");
+    setVueltoTelefono("");
+    setVueltoCedula("");
+    setVueltoTitular("");
+    setCopiadoVueltoWa(false);
     setCarrito([]);
     setSimulacion(null);
     setClienteId("");
@@ -2345,6 +2418,128 @@ export default function PaginaNuevaVentaPOS() {
             Permitir registrar como Cuenta por Cobrar (CON_SALDO)
           </label>
 
+          {/* Panel compacto: Dar vuelto en Bs (Pago Móvil a Tasa USDT) */}
+          {(() => {
+            const tasaUsdtUi = simulacion?.tasa_usdt || tasaHoy?.tasa_usdt || 0;
+            const totalObj =
+              usaCasheaEfectivo
+                ? simulacion?.total_regular_usd || totalRegularLocal
+                : simulacion?.total_promo_usd || basePromoComisionable;
+            const recibidoAuto = redondear2(
+              pagos.reduce((acc, p) => {
+                const inst = mapaInstrumentos.get(p.instrumento_id);
+                const m = Number(p.monto_moneda_origen || 0);
+                if (inst && inst.moneda !== "BS" && !esInstrumentoCashea(inst) && m > 0) {
+                  return acc + m;
+                }
+                return acc;
+              }, 0)
+            );
+            const recEfectivo = vueltoRecibidoUsd.trim()
+              ? Number(vueltoRecibidoUsd)
+              : recibidoAuto;
+            const vUsd = redondear2(Math.max(0, recEfectivo - totalObj));
+            const vBs = redondear2(vUsd * tasaUsdtUi);
+
+            return (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3.5 space-y-3">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-black text-[#003566]">
+                    Dar vuelto en Bs (Pago Móvil · Tasa USDT)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={darVueltoBs}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setDarVueltoBs(on);
+                      if (on && !vueltoRecibidoUsd && recibidoAuto > 0) {
+                        setVueltoRecibidoUsd(String(recibidoAuto));
+                      }
+                      if (on && !vueltoTitular && clienteSeleccionadoObj) {
+                        setVueltoTitular(clienteSeleccionadoObj.nombre || "");
+                        setVueltoCedula(clienteSeleccionadoObj.rif_cedula || "");
+                        setVueltoTelefono(clienteSeleccionadoObj.telefono || "");
+                      }
+                    }}
+                    className="h-4 w-4 accent-[#003566]"
+                  />
+                </label>
+
+                {darVueltoBs && (
+                  <div className="space-y-2.5 pt-2 border-t border-sky-200/80 text-xs">
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Recibido USD
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={vueltoRecibidoUsd}
+                          onChange={(e) => setVueltoRecibidoUsd(e.target.value)}
+                          placeholder={String(recibidoAuto || "")}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                        <p className="text-[10px] font-bold uppercase text-slate-500">
+                          Vuelto USD
+                        </p>
+                        <p className="font-black text-[#003566]">
+                          {formatearUsd(vUsd)}
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5">
+                        <p className="text-[10px] font-bold uppercase text-emerald-700">
+                          Enviar Bs (USDT {tasaUsdtUi.toFixed(2)})
+                        </p>
+                        <p className="font-black text-emerald-800">
+                          {formatearBs(vBs)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={vueltoBanco}
+                        onChange={(e) => setVueltoBanco(e.target.value)}
+                        placeholder="Banco (ej. Banesco / Mercantil / BDV)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={vueltoTelefono}
+                        onChange={(e) => setVueltoTelefono(e.target.value)}
+                        placeholder="Teléfono Pago Móvil (04XX-...)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={vueltoCedula}
+                        onChange={(e) => setVueltoCedula(e.target.value)}
+                        placeholder="Cédula / RIF (V-12345678)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={vueltoTitular}
+                        onChange={(e) => setVueltoTitular(e.target.value)}
+                        placeholder="Nombre del Titular"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Alerta obligatoria de cargador al vender equipos */}
           {bloqueadoPorCargador && (
             <div className="p-4 rounded-xl border-2 border-red-300 bg-red-50 text-red-900 space-y-3">
@@ -2460,6 +2655,11 @@ export default function PaginaNuevaVentaPOS() {
                         Entregado SIN cargador
                       </span>
                     )}
+                    {ventaCreada.vuelto_pago_movil && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-900 text-xs font-bold">
+                        Vuelto Bs: {formatearBs(ventaCreada.vuelto_pago_movil.vuelto_bs)} ({ventaCreada.vuelto_pago_movil.estado})
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-lg font-black text-[#000814] mt-1">
                     ¡Venta registrada correctamente!
@@ -2488,6 +2688,64 @@ export default function PaginaNuevaVentaPOS() {
                 + Nueva Venta
               </button>
             </div>
+
+            {/* Banner Solicitar Vuelto por WhatsApp (cuando aplica Pago Móvil en Bs) */}
+            {ventaCreada.vuelto_pago_movil && (() => {
+              const vp = ventaCreada.vuelto_pago_movil;
+              const msgVuelto = [
+                `💸 *SOLICITUD DE VUELTO EN BS (PAGO MÓVIL)*`,
+                `🏪 *Tienda:* ${vp.sucursal_nombre}`,
+                `🧾 *Nota:* ${vp.numero_nota} (${vp.codigo})`,
+                `👤 *Asesora:* ${vp.solicitado_por_nombre}`,
+                `💵 *Recibido (${vp.metodo_recibido}):* $${vp.monto_recibido_usd.toFixed(2)} vs Venta $${vp.monto_venta_usd.toFixed(2)}`,
+                `🔁 *Vuelto USD:* $${vp.vuelto_usd.toFixed(2)} × Tasa USDT Bs ${vp.tasa_usdt_aplicada.toFixed(2)}`,
+                `💰 *TOTAL A ENVIAR:* *Bs ${vp.vuelto_bs.toLocaleString("es-VE", { minimumFractionDigits: 2 })}*`,
+                ``,
+                `📱 *DATOS PAGO MÓVIL CLIENTE:*`,
+                `• Banco: ${vp.cliente_banco}`,
+                `• Teléfono: ${vp.cliente_telefono}`,
+                `• Cédula/RIF: ${vp.cliente_cedula}`,
+                `• Titular: ${vp.cliente_titular}`,
+              ].join("\n");
+              return (
+                <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-black text-amber-950">
+                      Solicitud de Vuelto {vp.codigo} registrada (PENDIENTE)
+                    </p>
+                    <p className="text-amber-900">
+                      Vuelto: <strong>{formatearUsd(vp.vuelto_usd)}</strong> × USDT{" "}
+                      <strong>{formatearBs(vp.tasa_usdt_aplicada)}</strong> ={" "}
+                      <strong className="text-emerald-800">{formatearBs(vp.vuelto_bs)}</strong> ·{" "}
+                      {vp.cliente_banco} ({vp.cliente_telefono} · {vp.cliente_titular})
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void copiarTextoPortapapeles(msgVuelto);
+                        setCopiadoVueltoWa(true);
+                        setTimeout(() => setCopiadoVueltoWa(false), 2500);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer"
+                    >
+                      {copiadoVueltoWa ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiadoVueltoWa ? "Solicitud copiada" : "Copiar solicitud"}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(msgVuelto)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Solicitar Vuelto por WhatsApp
+                    </a>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Acciones principales: Imprimir / Descargar + WhatsApp */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

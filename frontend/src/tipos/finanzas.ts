@@ -60,6 +60,41 @@ export interface UsuarioOperativo {
   sucursal_id: number | null;
 }
 
+export interface VueltoPagoMovilResumen {
+  id: number;
+  codigo: string;
+  venta_id: number;
+  numero_nota: string;
+  fecha_venta: string;
+  sucursal_id: number;
+  sucursal_nombre: string;
+  solicitado_por_id: number | null;
+  solicitado_por_nombre: string;
+  metodo_recibido: string;
+  monto_venta_usd: number;
+  monto_recibido_usd: number;
+  vuelto_usd: number;
+  tasa_usdt_aplicada: number;
+  vuelto_bs: number;
+  cliente_banco: string;
+  cliente_telefono: string;
+  cliente_cedula: string;
+  cliente_titular: string;
+  estado: "PENDIENTE" | "PAGADO" | "ANULADO";
+  esta_vencido: boolean;
+  etiqueta_estado: string;
+  fecha_solicitud: string;
+  fecha_limite_pago: string;
+  cuenta_salida_id: number | null;
+  cuenta_salida_nombre: string | null;
+  referencia_pago: string;
+  comprobante_url: string;
+  fecha_pago: string | null;
+  pagado_por_id: number | null;
+  pagado_por_nombre: string | null;
+  es_de_dia_anterior?: boolean;
+}
+
 export interface VentaResumen {
   id: number;
   numero_venta: string;
@@ -116,6 +151,7 @@ export interface VentaResumen {
     estado_verificacion: "CONFIRMADO" | "PENDIENTE";
     anulado: boolean;
   }[];
+  vuelto_pago_movil?: VueltoPagoMovilResumen | null;
 }
 
 export interface NotaCreditoResumen {
@@ -527,6 +563,16 @@ export interface CierreDiarioSnapshot {
   ventas_tienda_sin_asesor: {
     cantidad: number;
     total_usd: number;
+  };
+  vueltos_pago_movil?: {
+    total_registros: number;
+    total_pagados: number;
+    total_pendientes: number;
+    total_usd: number;
+    total_bs: number;
+    pagado_hoy_bs: number;
+    pendiente_bs: number;
+    items: VueltoPagoMovilResumen[];
   };
 }
 

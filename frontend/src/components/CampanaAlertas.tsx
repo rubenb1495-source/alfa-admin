@@ -57,11 +57,25 @@ export interface ResumenAlertas {
     cxp_criticas: number;
     cxp_proximas: number;
     seguridad_bloqueos?: number;
+    vueltos_pendientes_total?: number;
+    vueltos_vencidos?: number;
+    vueltos_en_plazo?: number;
     monto_total_cxp_alerta_usd: number;
   };
   inventario: AlertaInventarioItem[];
   cuentas_por_pagar: AlertaCxpItem[];
   seguridad?: AlertaSeguridadItem[];
+  vueltos_pendientes?: {
+    id: number;
+    codigo: string;
+    numero_nota: string;
+    sucursal_nombre: string;
+    vuelto_usd: number;
+    vuelto_bs: number;
+    esta_vencido: boolean;
+    etiqueta_estado: string;
+    cliente_titular: string;
+  }[];
 }
 
 export default function CampanaAlertas() {
@@ -192,6 +206,45 @@ export default function CampanaAlertas() {
                       </button>
                     )}
                   </div>
+                ))}
+                {(resumen.vueltos_pendientes || []).slice(0, 5).map((vp) => (
+                  <Link
+                    key={`vuelto-${vp.id}`}
+                    href={`/dashboard/administracion?tab=vueltos&vueltoId=${vp.id}`}
+                    onClick={() => setAbierto(false)}
+                    className={`flex items-start justify-between gap-2 px-4 py-2.5 transition ${
+                      vp.esta_vencido
+                        ? "bg-red-50/90 hover:bg-red-100/80 border-l-4 border-red-600"
+                        : "bg-amber-50/80 hover:bg-amber-100/70 border-l-4 border-amber-500"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 text-xs">
+                      <p
+                        className={`font-bold truncate ${
+                          vp.esta_vencido ? "text-red-800" : "text-amber-900"
+                        }`}
+                      >
+                        Vuelto Bs · {vp.codigo} ({vp.numero_nota})
+                      </p>
+                      <p className="text-[11px] text-slate-600 truncate">
+                        {vp.sucursal_nombre} · {vp.cliente_titular}
+                      </p>
+                      <p
+                        className={`mt-0.5 text-[10px] font-bold ${
+                          vp.esta_vencido ? "text-red-700" : "text-amber-800"
+                        }`}
+                      >
+                        Bs {vp.vuelto_bs.toLocaleString("es-VE", { minimumFractionDigits: 2 })} ({formatearUsd(vp.vuelto_usd)}) · {vp.etiqueta_estado}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold text-white ${
+                        vp.esta_vencido ? "bg-red-600" : "bg-amber-600"
+                      }`}
+                    >
+                      Pagar
+                    </span>
+                  </Link>
                 ))}
                 {resumen.cuentas_por_pagar.slice(0, 3).map((cxp) => (
                   <div

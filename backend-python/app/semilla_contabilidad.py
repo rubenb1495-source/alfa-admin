@@ -18,6 +18,7 @@ CUENTAS_BASE_ALFA: list[tuple[str, str, str, str]] = [
     ("2.1.02", "Comisiones por Pagar (Asesores / Encargados)", "PASIVO", "ACREEDORA"),
     ("2.1.03", "Impuestos y Retenciones por Pagar (IVA, ISLR, IGTF, Alcaldía)", "PASIVO", "ACREEDORA"),
     ("2.1.04", "Nómina y Pasivos Laborales por Pagar", "PASIVO", "ACREEDORA"),
+    ("2.1.05", "Vueltos por Pagar (Pago Móvil)", "PASIVO", "ACREEDORA"),
     ("2.2.01", "Préstamos y Financiamientos por Pagar (Capital)", "PASIVO", "ACREEDORA"),
     # 3. PATRIMONIO
     ("3.1.01", "Capital Social / Aportes de Socios", "PATRIMONIO", "ACREEDORA"),

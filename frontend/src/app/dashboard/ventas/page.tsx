@@ -282,9 +282,9 @@ export default function PaginaHistorialVentas() {
                     <td className="px-4 py-3 text-right font-bold text-emerald-700">
                       {formatearUsd(v.total_promo_usd)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 space-y-1">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
                           v.estado === "CUADRADA"
                             ? "bg-emerald-50 text-emerald-700"
                             : v.estado === "ANULADA"
@@ -294,6 +294,23 @@ export default function PaginaHistorialVentas() {
                       >
                         {v.estado}
                       </span>
+                      {v.vuelto_pago_movil && (
+                        <div>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              v.vuelto_pago_movil.estado === "PAGADO"
+                                ? "bg-sky-50 text-sky-800 border border-sky-200"
+                                : v.vuelto_pago_movil.esta_vencido
+                                ? "bg-red-600 text-white"
+                                : "bg-amber-100 text-amber-900 border border-amber-200"
+                            }`}
+                          >
+                            {v.vuelto_pago_movil.estado === "PAGADO"
+                              ? `Vuelto Bs: Pagado · Ref ${v.vuelto_pago_movil.referencia_pago}`
+                              : `Vuelto Bs: Pendiente (Bs ${v.vuelto_pago_movil.vuelto_bs.toFixed(2)})`}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
                       <button

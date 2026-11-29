@@ -34,6 +34,18 @@ class VentaSimularEntrada(BaseModel):
     vuelto_usd: Decimal = Field(default=Decimal("0"), ge=0)
 
 
+class VueltoPagoMovilEntrada(BaseModel):
+    activo: bool = True
+    monto_recibido_usd: Decimal | None = Field(default=None, gt=0)
+    vuelto_usd: Decimal | None = Field(default=None, gt=0)
+    tasa_usdt_aplicada: Decimal | None = Field(default=None, gt=0)
+    metodo_recibido: str = Field(default="", max_length=120)
+    cliente_banco: str = Field(min_length=2, max_length=100)
+    cliente_telefono: str = Field(min_length=7, max_length=40)
+    cliente_cedula: str = Field(min_length=4, max_length=40)
+    cliente_titular: str = Field(min_length=2, max_length=150)
+
+
 class VentaCrearEntrada(BaseModel):
     sucursal_id: int
     fecha: date | None = None
@@ -51,6 +63,7 @@ class VentaCrearEntrada(BaseModel):
     items: list[ItemVentaEntrada] = Field(min_length=1)
     pagos: list[PagoVentaEntrada] = Field(default_factory=list)
     vuelto_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    vuelto_pago_movil: VueltoPagoMovilEntrada | None = None
     queda_con_saldo: bool = False
     sin_cargador: bool = False
     motivo_sin_cargador: str = Field(default="", max_length=255)

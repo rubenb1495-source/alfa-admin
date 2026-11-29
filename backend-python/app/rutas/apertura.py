@@ -49,6 +49,7 @@ from app.modelos_finanzas import (
     Venta,
     VentaCasheaFinanzas,
     VentaDetalle,
+    VueltoPagoMovil,
 )
 from app.modelos_logistica import (
     AjusteInventario,
@@ -228,6 +229,7 @@ def ejecutar_reset_en_cero(
     # Borrado en orden seguro respetando llaves foráneas
     modelos_orden = [
         ("solicitudes_recuperacion_clave", SolicitudRecuperacionClave),
+        ("vueltos_pago_movil", VueltoPagoMovil),
         ("venta_cashea_finanzas", VentaCasheaFinanzas),
         ("cuentas_por_cobrar", CuentaPorCobrar),
         ("cuentas_por_pagar", CuentaPorPagar),

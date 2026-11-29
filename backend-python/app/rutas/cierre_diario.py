@@ -557,6 +557,44 @@ def calcular_snapshot_cierre_diario(
     ]
 
     alcance_norm = (alcance or "TIENDA").upper()
+    # 7b. Vueltos en Bs por Pago Móvil (solicitados hoy y pagados hoy de días anteriores)
+    from app.modelos_finanzas import VueltoPagoMovil
+    from app.rutas.vueltos import ahora_caracas, normalizar_caracas, serializar_vuelto_pm
+
+    q_vueltos = bd.query(VueltoPagoMovil).options(
+        joinedload(VueltoPagoMovil.venta),
+        joinedload(VueltoPagoMovil.sucursal),
+        joinedload(VueltoPagoMovil.solicitado_por),
+        joinedload(VueltoPagoMovil.cuenta_salida),
+        joinedload(VueltoPagoMovil.pagado_por),
+    )
+    if sucursal_id is not None:
+        q_vueltos = q_vueltos.filter(VueltoPagoMovil.sucursal_id == sucursal_id)
+
+    ahora_c = ahora_caracas()
+    vueltos_items: list[dict[str, Any]] = []
+    for vp in q_vueltos.order_by(VueltoPagoMovil.id.asc()).all():
+        f_sol = normalizar_caracas(vp.fecha_solicitud).date()
+        f_pag = normalizar_caracas(vp.fecha_pago).date() if vp.fecha_pago else None
+        if f_sol != fecha_obj and f_pag != fecha_obj:
+            continue
+        ser_v = serializar_vuelto_pm(vp, ahora_c)
+        ser_v["es_de_dia_anterior"] = f_sol < fecha_obj and f_pag == fecha_obj
+        vueltos_items.append(ser_v)
+
+    vueltos_pagados_hoy = [x for x in vueltos_items if x["estado"] == "PAGADO"]
+    vueltos_pendientes_hoy = [x for x in vueltos_items if x["estado"] == "PENDIENTE"]
+    vueltos_resumen = {
+        "total_registros": len(vueltos_items),
+        "total_pagados": len(vueltos_pagados_hoy),
+        "total_pendientes": len(vueltos_pendientes_hoy),
+        "total_usd": redondear_usd(sum((Decimal(str(x["vuelto_usd"])) for x in vueltos_items), Decimal("0"))),
+        "total_bs": redondear_usd(sum((Decimal(str(x["vuelto_bs"])) for x in vueltos_items), Decimal("0"))),
+        "pagado_hoy_bs": redondear_usd(sum((Decimal(str(x["vuelto_bs"])) for x in vueltos_pagados_hoy), Decimal("0"))),
+        "pendiente_bs": redondear_usd(sum((Decimal(str(x["vuelto_bs"])) for x in vueltos_pendientes_hoy), Decimal("0"))),
+        "items": vueltos_items,
+    }
+
     snapshot: dict[str, Any] = {
         "alcance": alcance_norm,
         "jornada": {
@@ -633,6 +671,7 @@ def calcular_snapshot_cierre_diario(
             "cantidad": ventas_tienda_sin_asesor["cantidad"],
             "total_usd": redondear_usd(ventas_tienda_sin_asesor["usd"]),
         },
+        "vueltos_pago_movil": vueltos_resumen,
     }
 
     if es_vista_ejecutiva:

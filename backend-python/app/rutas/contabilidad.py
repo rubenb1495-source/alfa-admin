@@ -524,13 +524,25 @@ def obtener_balance_general(
         (Decimal(o.monto_estimado_usd or 0) for o in bd.query(ObligacionLegal).filter(ObligacionLegal.estado == "PENDIENTE").all()),
         Decimal("0"),
     )
+    # 2.1.05 Vueltos por Pagar (Pago Móvil)
+    from app.modelos_finanzas import EstadoVueltoPagoMovil, VueltoPagoMovil
+
+    vueltos_pend = sum(
+        (
+            Decimal(vp.vuelto_usd or 0)
+            for vp in bd.query(VueltoPagoMovil)
+            .filter(VueltoPagoMovil.estado == EstadoVueltoPagoMovil.PENDIENTE.value)
+            .all()
+        ),
+        Decimal("0"),
+    )
     # 2.2.01 Préstamos por pagar
     prestamos_pend = sum(
         (Decimal(pr.saldo_capital_usd or 0) for pr in bd.query(PrestamoFinanciamiento).filter(PrestamoFinanciamiento.estado == "ACTIVO").all()),
         Decimal("0"),
     )
 
-    total_pasivos = cxp_total + com_pend + imp_pend + prestamos_pend
+    total_pasivos = cxp_total + com_pend + imp_pend + vueltos_pend + prestamos_pend
     patrimonio_neto = total_activos - total_pasivos
 
     # Desglose de Patrimonio desde asientos en 3.1.01 (Capital Social) y 3.2.01 (Dividendos / Repartición)
@@ -581,6 +593,7 @@ def obtener_balance_general(
                 {"codigo": "2.1.01", "nombre": "Cuentas por Pagar Proveedores y Consignaciones", "saldo_usd": _r2(cxp_total)},
                 {"codigo": "2.1.02", "nombre": "Comisiones por Pagar", "saldo_usd": _r2(com_pend)},
                 {"codigo": "2.1.03", "nombre": "Impuestos y Obligaciones por Pagar", "saldo_usd": _r2(imp_pend)},
+                {"codigo": "2.1.05", "nombre": "Vueltos por Pagar (Pago Móvil)", "saldo_usd": _r2(vueltos_pend)},
                 {"codigo": "2.2.01", "nombre": "Préstamos y Financiamientos por Pagar (Capital)", "saldo_usd": _r2(prestamos_pend)},
             ],
         },

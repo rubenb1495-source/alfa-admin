@@ -329,6 +329,26 @@ def obtener_resumen_alertas(
             }
         )
 
+    # 4. Alertas de Vueltos en Bs (Pago Móvil) pendientes
+    from app.modelos_finanzas import EstadoVueltoPagoMovil, VueltoPagoMovil
+    from app.rutas.vueltos import ahora_caracas, serializar_vuelto_pm
+
+    ahora_c = ahora_caracas()
+    vueltos_pend = (
+        bd.query(VueltoPagoMovil)
+        .options(
+            joinedload(VueltoPagoMovil.venta),
+            joinedload(VueltoPagoMovil.sucursal),
+            joinedload(VueltoPagoMovil.solicitado_por),
+        )
+        .filter(VueltoPagoMovil.estado == EstadoVueltoPagoMovil.PENDIENTE.value)
+        .order_by(VueltoPagoMovil.fecha_limite_pago.asc(), VueltoPagoMovil.id.asc())
+        .all()
+    )
+    alertas_vueltos = [serializar_vuelto_pm(vp, ahora_c) for vp in vueltos_pend]
+    vueltos_vencidos = sum(1 for vp in alertas_vueltos if vp["esta_vencido"])
+    vueltos_en_plazo = len(alertas_vueltos) - vueltos_vencidos
+
     return {
         "fecha_evaluacion": hoy.isoformat(),
         "configuracion": {
@@ -337,19 +357,23 @@ def obtener_resumen_alertas(
             "actualizado_por": cfg.actualizado_por,
         },
         "contadores": {
-            "total_criticas": criticas_inv + criticas_cxp + len(alertas_seguridad),
-            "total_preventivas": preventivas_inv + preventivas_cxp,
-            "total_alertas": len(alertas_inventario) + len(alertas_cxp) + len(alertas_seguridad),
+            "total_criticas": criticas_inv + criticas_cxp + len(alertas_seguridad) + vueltos_vencidos,
+            "total_preventivas": preventivas_inv + preventivas_cxp + vueltos_en_plazo,
+            "total_alertas": len(alertas_inventario) + len(alertas_cxp) + len(alertas_seguridad) + len(alertas_vueltos),
             "agotados": criticas_inv,
             "stock_bajo": preventivas_inv,
             "cxp_criticas": criticas_cxp,
             "cxp_proximas": preventivas_cxp,
             "seguridad_bloqueos": len(alertas_seguridad),
+            "vueltos_pendientes_total": len(alertas_vueltos),
+            "vueltos_vencidos": vueltos_vencidos,
+            "vueltos_en_plazo": vueltos_en_plazo,
             "monto_total_cxp_alerta_usd": _r2(monto_total_cxp),
         },
         "inventario": alertas_inventario,
         "cuentas_por_pagar": alertas_cxp,
         "seguridad": alertas_seguridad,
+        "vueltos_pendientes": alertas_vueltos,
     }
 
 
