@@ -378,10 +378,14 @@ def sincronizar_tasas_hoy(
     )
 
     externas = consultar_tasas_automaticas(timeout_segundos=5.0)
+    fecha_valor_obj = calcular_fecha_valor_bcv(hoy)
     if externas is not None:
+        fv_ext = externas.get("fecha_valor_bcv") or fecha_valor_obj
+        req_verif = bool(externas.get("requiere_verificacion_bcv", False))
         if tasa is None:
             tasa = TasaDiaria(
                 fecha=hoy,
+                fecha_valor_bcv=fv_ext,
                 tasa_bcv=externas["tasa_bcv"],
                 tasa_usdt=externas["tasa_usdt"],
                 recargo_porcentaje=ultimo_recargo if ultimo_recargo is not None else Decimal("0"),
@@ -389,12 +393,13 @@ def sincronizar_tasas_hoy(
                 origen=OrigenTasa.AUTOMATICO.value,
                 fuente_tasa="API_VIVO",
                 publicado_por_id=usuario_actual.id,
-                nota="Sincronizado desde API externa.",
+                nota="Sincronizado desde BCV oficial y API externa.",
             )
             bd.add(tasa)
         else:
             tasa.tasa_bcv = externas["tasa_bcv"]
             tasa.tasa_usdt = externas["tasa_usdt"]
+            tasa.fecha_valor_bcv = fv_ext
             tasa.fuente_tasa = "API_VIVO"
             # Preserva intactos recargo_porcentaje y recargo_confirmado
         bd.commit()
@@ -404,7 +409,12 @@ def sincronizar_tasas_hoy(
             .filter(TasaDiaria.fecha == hoy)
             .first()
         )
-        return _construir_tasa_hoy_salida(tasa_refrescada, ultimo_recargo)
+        return _construir_tasa_hoy_salida(
+            tasa_refrescada,
+            ultimo_recargo,
+            alerta_extra="Verificar tasa BCV del próximo día hábil" if req_verif else None,
+            requiere_verificacion_bcv=req_verif,
+        )
 
     # Si falla la API externa, nunca romper la app
     if tasa is not None:
