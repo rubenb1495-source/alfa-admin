@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.modelos import EstadoSucursal, RolUsuario, Sucursal, Usuario
+from app.modelos import EquipoVenta, EstadoSucursal, RolUsuario, Sucursal, Usuario
 from app.seguridad import generar_hash_clave
+
+
+EQUIPOS_VENTA_INICIALES = [
+    {"nombre": "Equipo 1", "meta_mensual_usd": 10000, "meta_diaria_usd": 400},
+    {"nombre": "Equipo 2", "meta_mensual_usd": 10000, "meta_diaria_usd": 400},
+]
 
 
 SUCURSALES_INICIALES = [
@@ -54,5 +60,10 @@ def ejecutar_semilla(bd: Session) -> None:
         )
     elif not getattr(admin_existente, "usuario", None):
         admin_existente.usuario = admin_existente.nombre.strip()
+
+    for eq in EQUIPOS_VENTA_INICIALES:
+        existe_eq = bd.query(EquipoVenta).filter(EquipoVenta.nombre == eq["nombre"]).first()
+        if existe_eq is None:
+            bd.add(EquipoVenta(**eq))
 
     bd.commit()

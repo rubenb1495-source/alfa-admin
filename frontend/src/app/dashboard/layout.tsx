@@ -139,11 +139,13 @@ export default function DisenoDashboard({
 
   const esAdmin = esRolAdministrativo(usuario.rol);
   const esDirector = usuario.rol === "DIRECTOR";
+  const esLiderVentas = usuario.rol === "LIDER_VENTAS";
   const esLogistica = puedeGestionarCatalogo(usuario.rol);
   const esTallerOAdmin =
     esLogistica ||
     usuario.rol === "TECNICO" ||
-    usuario.rol === "ENCARGADO_TIENDA";
+    usuario.rol === "ENCARGADO_TIENDA" ||
+    esLiderVentas;
 
   const grupos: GrupoNav[] = [
     {
@@ -154,6 +156,12 @@ export default function DisenoDashboard({
           etiqueta: "Panel Ejecutivo",
           icono: <TrendingUp className="w-4 h-4 shrink-0" />,
           visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/ventas-en-vivo",
+          etiqueta: "Pantalla de Ventas en Vivo",
+          icono: <BarChart3 className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector || esLiderVentas,
         },
       ],
     },

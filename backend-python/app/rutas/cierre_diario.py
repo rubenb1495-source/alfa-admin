@@ -53,6 +53,7 @@ ROLES_CIERRE_DIARIO = (
     RolUsuario.DIRECCION.value,
     RolUsuario.ADMINISTRACION.value,
     RolUsuario.DIRECTOR.value,
+    RolUsuario.LIDER_VENTAS.value,
     RolUsuario.ENCARGADO_TIENDA.value,
     RolUsuario.LIDER.value,
 )

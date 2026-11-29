@@ -2,6 +2,7 @@ export type RolUsuario =
   | "DIRECCION"
   | "ADMINISTRACION"
   | "DIRECTOR"
+  | "LIDER_VENTAS"
   | "LOGISTICA"
   | "LIDER"
   | "ENCARGADO_TIENDA"
@@ -43,6 +44,8 @@ export interface Usuario {
   motivo_estado: string | null;
   creado_en: string;
   sucursal: Sucursal | null;
+  equipo_venta_id?: number | null;
+  meta_mensual_usd?: number;
   permisos?: string[];
 }
 

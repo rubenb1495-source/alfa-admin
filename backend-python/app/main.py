@@ -15,7 +15,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import admin_importacion, administracion, alertas, apertura, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, logistica, logistica_avanzada, operaciones, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, vueltos
+from app.rutas import admin_importacion, administracion, alertas, apertura, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, logistica, logistica_avanzada, operaciones, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -24,6 +24,15 @@ from app.semilla_finanzas import ejecutar_semilla_finanzas
 def asegurar_columnas_compatibles() -> None:
     """Agrega columnas nuevas de forma idempotente en PostgreSQL y SQLite sin perder datos."""
     inspector = inspect(motor)
+    if inspector.has_table("usuarios"):
+        columnas_usr_eq = {col["name"] for col in inspector.get_columns("usuarios")}
+        if "equipo_venta_id" not in columnas_usr_eq:
+            with motor.begin() as conexion:
+                conexion.execute(text("ALTER TABLE usuarios ADD COLUMN equipo_venta_id INTEGER NULL"))
+        if "meta_mensual_usd" not in columnas_usr_eq:
+            with motor.begin() as conexion:
+                conexion.execute(text("ALTER TABLE usuarios ADD COLUMN meta_mensual_usd NUMERIC(14, 2) NOT NULL DEFAULT 0"))
+
     if inspector.has_table("tasas_diarias"):
         columnas_tasa = {col["name"] for col in inspector.get_columns("tasas_diarias")}
         if "fecha_valor_bcv" not in columnas_tasa:
@@ -127,6 +136,7 @@ def asegurar_columnas_compatibles() -> None:
                     conexion.execute(
                         text(f"ALTER TABLE equipos ADD COLUMN {nombre_col} {ddl_col}")
                     )
+
     if inspector.has_table("tasas_diarias"):
         columnas_tasas = {col["name"] for col in inspector.get_columns("tasas_diarias")}
         if "recargo_confirmado" not in columnas_tasas:
@@ -353,6 +363,7 @@ app.include_router(transito.enrutador)
 app.include_router(importaciones_trazabilidad.enrutador)
 app.include_router(taller.enrutador)
 app.include_router(recepcion_tecnica.enrutador)
+app.include_router(ventas_vivo.enrutador)
 app.include_router(ventas.enrutador)
 app.include_router(finanzas.enrutador)
 app.include_router(cashea_finanzas.enrutador)

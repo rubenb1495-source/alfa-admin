@@ -32,6 +32,7 @@ import type {
 
 const ROLES_DISPONIBLES: RolUsuario[] = [
   "DIRECTOR",
+  "LIDER_VENTAS",
   "ASESORA",
   "ENCARGADO_TIENDA",
   "TECNICO",
@@ -45,6 +46,7 @@ const ETIQUETAS_ROL: Record<string, string> = {
   DIRECCION: "Dirección (Admin Total)",
   ADMINISTRACION: "Administración (Admin Total)",
   DIRECTOR: "Director (Solo Lectura Ejecutiva)",
+  LIDER_VENTAS: "Líder de Ventas (Supervisión, Equipos y Metas)",
   LOGISTICA: "Logística",
   ENCARGADO_TIENDA: "Encargado de Tienda (5% Pasillo / 8% Lead)",
   LIDER: "Encargado de Tienda (5% Pasillo / 8% Lead)",
@@ -57,6 +59,7 @@ const ETIQUETA_CORTA_ROL: Record<string, string> = {
   DIRECCION: "Dirección",
   ADMINISTRACION: "Administración",
   DIRECTOR: "Director (Solo Lectura)",
+  LIDER_VENTAS: "Líder de Ventas",
   LOGISTICA: "Logística",
   ENCARGADO_TIENDA: "Encargado (5%/8%)",
   LIDER: "Encargado (5%/8%)",
@@ -151,6 +154,9 @@ export default function PaginaPersonalYUsuarios() {
   const [telefono, setTelefono] = useState("");
   const [cedula, setCedula] = useState("");
   const [sucursalId, setSucursalId] = useState<string>("");
+  const [equiposVenta, setEquiposVenta] = useState<{ id: number; nombre: string }[]>([]);
+  const [equipoVentaId, setEquipoVentaId] = useState<string>("");
+  const [metaMensualUsd, setMetaMensualUsd] = useState<string>("0");
   const [tieneAcceso, setTieneAcceso] = useState(false);
   const [usuarioAcceso, setUsuarioAcceso] = useState("");
   const [correo, setCorreo] = useState("");
@@ -179,12 +185,14 @@ export default function PaginaPersonalYUsuarios() {
       if (filtroAcceso) parametros.set("tiene_acceso", filtroAcceso);
       const qs = parametros.toString() ? `?${parametros.toString()}` : "";
 
-      const [listaUsuarios, listaSucursales] = await Promise.all([
+      const [listaUsuarios, listaSucursales, eqMetas] = await Promise.all([
         solicitarApi<Usuario[]>(`/api/usuarios${qs}`),
         solicitarApi<Sucursal[]>("/api/sucursales"),
+        solicitarApi<{ equipos: { id: number; nombre: string }[] }>("/api/ventas/equipos-metas").catch(() => ({ equipos: [] })),
       ]);
       setUsuarios(listaUsuarios);
       setSucursales(listaSucursales);
+      setEquiposVenta(eqMetas.equipos || []);
     } catch (err) {
       setError(
         err instanceof ErrorApi
@@ -244,6 +252,8 @@ export default function PaginaPersonalYUsuarios() {
     setTelefono(u.telefono || "");
     setCedula(u.cedula || "");
     setSucursalId(u.sucursal ? String(u.sucursal.id) : "");
+    setEquipoVentaId(u.equipo_venta_id ? String(u.equipo_venta_id) : "");
+    setMetaMensualUsd(String(u.meta_mensual_usd ?? 0));
     setTieneAcceso(u.tiene_acceso !== false);
     setCorreo(u.correo || "");
     setClave("");
@@ -309,6 +319,8 @@ export default function PaginaPersonalYUsuarios() {
         telefono: telefono.trim(),
         cedula: cedula.trim(),
         sucursal_id: sucursalId ? Number(sucursalId) : null,
+        equipo_venta_id: equipoVentaId ? Number(equipoVentaId) : null,
+        meta_mensual_usd: Number(metaMensualUsd || 0),
         tiene_acceso: tieneAcceso,
         correo: tieneAcceso && correo.trim() ? correo.trim() : null,
         clave: tieneAcceso && clave ? clave : null,
@@ -756,6 +768,40 @@ export default function PaginaPersonalYUsuarios() {
                     value={cedula}
                     onChange={(e) => setCedula(e.target.value)}
                     placeholder="Ej. V-25123456"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Equipo de Venta
+                  </label>
+                  <select
+                    value={equipoVentaId}
+                    onChange={(e) => setEquipoVentaId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    <option value="">Sin equipo asignado</option>
+                    {equiposVenta.map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Meta Mensual (USD)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={metaMensualUsd}
+                    onChange={(e) => setMetaMensualUsd(e.target.value)}
+                    placeholder="Ej. 3500"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>

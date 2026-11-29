@@ -23,6 +23,7 @@ ROLES_SIN_COSTOS: frozenset[str] = frozenset({
     RolUsuario.TECNICO.value,
     RolUsuario.ENCARGADO_TIENDA.value,
     RolUsuario.LIDER.value,
+    RolUsuario.LIDER_VENTAS.value,
     RolUsuario.OTRO.value,
 })
 
@@ -81,6 +82,20 @@ def obtener_permisos_rol(rol: str) -> list[str]:
             "tesoreria:read",
             "comisiones:read",
             "inventario:read",
+        ]
+    if rol == RolUsuario.LIDER_VENTAS.value:
+        return [
+            "apertura:write",
+            "pos:write",
+            "cotizaciones:write",
+            "clientes:write",
+            "inventario:read_no_cost",
+            "traslados:receive",
+            "garantias:write",
+            "cierre:write",
+            "ventas:vivo",
+            "ventas:metas",
+            "comisiones:read",
         ]
     if rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value):
         return [

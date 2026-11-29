@@ -75,6 +75,8 @@ class UsuarioSalida(BaseModel):
     motivo_estado: str | None = None
     creado_en: datetime
     sucursal: SucursalSalida | None = None
+    equipo_venta_id: int | None = None
+    meta_mensual_usd: Decimal = Decimal("0")
     permisos: list[str] = Field(default_factory=list)
 
 
@@ -96,6 +98,8 @@ class UsuarioCrearEntrada(BaseModel):
     correo: EmailStr | None = None
     clave: str | None = Field(default=None, max_length=128)
     sucursal_id: int | None = None
+    equipo_venta_id: int | None = None
+    meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cargo: str = Field(default="", max_length=120)
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
@@ -142,6 +146,8 @@ class UsuarioActualizarEntrada(BaseModel):
     correo: EmailStr | None = None
     clave: str | None = Field(default=None, max_length=128)
     sucursal_id: int | None = None
+    equipo_venta_id: int | None = None
+    meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cargo: str = Field(default="", max_length=120)
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))

@@ -29,6 +29,7 @@ class RolUsuario(str, Enum):
     DIRECCION = "DIRECCION"
     ADMINISTRACION = "ADMINISTRACION"
     DIRECTOR = "DIRECTOR"
+    LIDER_VENTAS = "LIDER_VENTAS"
     LOGISTICA = "LOGISTICA"
     LIDER = "LIDER"
     ENCARGADO_TIENDA = "ENCARGADO_TIENDA"
@@ -66,6 +67,19 @@ class Sucursal(Base):
     usuarios: Mapped[list["Usuario"]] = relationship("Usuario", back_populates="sucursal")
 
 
+class EquipoVenta(Base):
+    __tablename__ = "equipos_venta"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    nombre: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    meta_mensual_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
+    meta_diaria_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    miembros: Mapped[list["Usuario"]] = relationship("Usuario", back_populates="equipo_venta")
+
+
 class Usuario(Base):
     __tablename__ = "usuarios"
 
@@ -91,11 +105,14 @@ class Usuario(Base):
     tipo_contrato: Mapped[str] = mapped_column(String(40), default="", nullable=False)
     cuenta_bancaria_pago: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), nullable=True)
+    equipo_venta_id: Mapped[int | None] = mapped_column(ForeignKey("equipos_venta.id"), index=True, nullable=True)
+    meta_mensual_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     motivo_estado: Mapped[str | None] = mapped_column(String(255), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     sucursal: Mapped[Sucursal | None] = relationship("Sucursal", back_populates="usuarios")
+    equipo_venta: Mapped[EquipoVenta | None] = relationship("EquipoVenta", back_populates="miembros")
 
 
 class TasaDiaria(Base):

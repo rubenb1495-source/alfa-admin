@@ -144,6 +144,8 @@ def crear_usuario(
         tiene_acceso=tiene_acceso,
         debe_cambiar_clave=debe_cambiar_inicial,
         sucursal_id=datos.sucursal_id,
+        equipo_venta_id=datos.equipo_venta_id,
+        meta_mensual_usd=datos.meta_mensual_usd,
         cargo=datos.cargo.strip(),
         salario_base_usd=datos.salario_base_usd,
         bono_alimentacion_usd=datos.bono_alimentacion_usd,
@@ -202,6 +204,8 @@ def actualizar_usuario(
     usuario.telefono = datos.telefono.strip()
     usuario.cedula = datos.cedula.strip()
     usuario.sucursal_id = datos.sucursal_id
+    usuario.equipo_venta_id = datos.equipo_venta_id
+    usuario.meta_mensual_usd = datos.meta_mensual_usd
     usuario.tiene_acceso = datos.tiene_acceso
 
     if datos.tiene_acceso:
