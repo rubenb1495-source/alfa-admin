@@ -91,7 +91,12 @@ def _q2(val: Decimal | float | int) -> Decimal:
     return Decimal(str(val or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _crear_excel_plantilla(titulo: str, columnas: list[str], ejemplo: list[Any]) -> bytes:
+def _crear_excel_plantilla(
+    titulo: str,
+    columnas: list[str],
+    ejemplo: list[Any],
+    notas: list[str] | None = None,
+) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = titulo[:31]
@@ -102,6 +107,14 @@ def _crear_excel_plantilla(titulo: str, columnas: list[str], ejemplo: list[Any])
         cell.fill = fill
         cell.font = font
     ws.append(ejemplo)
+    if notas:
+        ws_inst = wb.create_sheet("Instrucciones")
+        ws_inst.append([f"Instrucciones — {titulo}"])
+        ws_inst["A1"].font = Font(bold=True, color="003566")
+        ws_inst.append([])
+        for nota in notas:
+            ws_inst.append([f"• {nota}"])
+        ws_inst.column_dimensions["A"].width = 90
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -172,7 +185,13 @@ def descargar_plantillas_apertura_zip(
         "03_inventario_componentes_alfa.xlsx": _crear_excel_plantilla(
             "Inventario Componentes",
             ["sku", "descripcion", "tipo", "categoria", "sucursal", "cantidad", "costo_unitario_usd", "precio_promo_usd"],
-            ["RAM-8GB-DDR4", "Memoria RAM 8GB DDR4", "COMPONENTE", "Memorias", "Almacén Guaparo Norte", 10, 15.00, 30.00],
+            ["", "Memoria RAM DDR4 8GB Kingston", "COMPONENTE", "RAM", "Almacén Guaparo Norte", 10, 15.00, 30.00],
+            notas=[
+                "sku — Opcional: dejar vacío para generar automáticamente desde la descripción (ej. RAM-DDR4-8GB-KINGSTON).",
+                "descripcion (obligatorio): Nombre completo del componente, repuesto o accesorio.",
+                "tipo: COMPONENTE o ACCESORIO.",
+                "categoria (opcional): RAM, SSD, CARG, BAT, REP, ACC, etc. Se usa como prefijo si sku queda vacío.",
+            ],
         ),
         "04_cuentas_por_cobrar_alfa.xlsx": _crear_excel_plantilla(
             "Cuentas por Cobrar",

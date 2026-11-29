@@ -18,6 +18,7 @@ import ModalCargaMasiva, {
   type TipoCargaMasiva,
 } from "@/components/ModalCargaMasiva";
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
+import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
 
 type TipoIngresoTab = "COMPRA_NACIONAL" | "COMPRA_INTERNACIONAL" | "CONSIGNACION";
@@ -40,6 +41,9 @@ interface IngresoResumen {
 
 interface FilaItemIngreso {
   sku: string;
+  descripcion: string;
+  categoria: string;
+  sku_manual: boolean;
   serial: string;
   cantidad: string;
   costo_unitario_usd: string;
@@ -47,6 +51,19 @@ interface FilaItemIngreso {
   estado_inicial: string;
   nota: string;
 }
+
+const crearFilaVacia = (): FilaItemIngreso => ({
+  sku: "",
+  descripcion: "",
+  categoria: "",
+  sku_manual: false,
+  serial: "",
+  cantidad: "1",
+  costo_unitario_usd: "",
+  precio_venta_usd: "",
+  estado_inicial: "PENDIENTE_REVISION",
+  nota: "",
+});
 
 const ETIQUETAS_TAB: Record<
   TipoIngresoTab,
@@ -95,17 +112,7 @@ export default function PaginaComprasIngresos() {
   const [costoFleteUsd, setCostoFleteUsd] = useState("0");
   const [costoAduanaUsd, setCostoAduanaUsd] = useState("0");
   const [trackingGuia, setTrackingGuia] = useState("");
-  const [items, setItems] = useState<FilaItemIngreso[]>([
-    {
-      sku: "",
-      serial: "",
-      cantidad: "1",
-      costo_unitario_usd: "",
-      precio_venta_usd: "",
-      estado_inicial: "PENDIENTE_REVISION",
-      nota: "",
-    },
-  ]);
+  const [items, setItems] = useState<FilaItemIngreso[]>([crearFilaVacia()]);
   const [guardando, setGuardando] = useState(false);
 
   const cargarDatos = useCallback(async () => {
@@ -170,33 +177,37 @@ export default function PaginaComprasIngresos() {
   }, [items, tab, costoFleteUsd, costoAduanaUsd]);
 
   const agregarFila = () => {
-    setItems((prev) => [
-      ...prev,
-      {
-        sku: "",
-        serial: "",
-        cantidad: "1",
-        costo_unitario_usd: "",
-        precio_venta_usd: "",
-        estado_inicial: "PENDIENTE_REVISION",
-        nota: "",
-      },
-    ]);
+    setItems((prev) => [...prev, crearFilaVacia()]);
   };
 
   const eliminarFila = (idx: number) => {
     setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
   };
 
-  const actualizarFila = (idx: number, campo: keyof FilaItemIngreso, valor: string) => {
+  const actualizarFila = (
+    idx: number,
+    campo: keyof Omit<FilaItemIngreso, "sku_manual">,
+    valor: string
+  ) => {
     setItems((prev) =>
       prev.map((fila, i) => {
         if (i !== idx) return fila;
-        const nueva = { ...fila, [campo]: valor };
+        const nueva: FilaItemIngreso = { ...fila, [campo]: valor };
         if (campo === "sku") {
-          const art = mapaCatalogo.get(valor.trim().toUpperCase());
-          if (art && !nueva.precio_venta_usd && art.precio_promo_usd) {
-            nueva.precio_venta_usd = String(art.precio_promo_usd);
+          const limpio = valor.trim();
+          nueva.sku_manual = limpio.length > 0;
+          const art = mapaCatalogo.get(limpio.toUpperCase());
+          if (art) {
+            if (!nueva.precio_venta_usd && art.precio_promo_usd) {
+              nueva.precio_venta_usd = String(art.precio_promo_usd);
+            }
+            if (!nueva.descripcion) {
+              nueva.descripcion = art.descripcion;
+            }
+          }
+        } else if (campo === "descripcion" || campo === "categoria") {
+          if (!nueva.sku_manual) {
+            nueva.sku = generarSkuSugeridoCliente(nueva.descripcion, nueva.categoria);
           }
         }
         return nueva;
@@ -225,12 +236,16 @@ export default function PaginaComprasIngresos() {
     };
 
     const itemsLimpios = items
-      .filter((it) => it.sku.trim())
+      .filter((it) => it.sku.trim() || it.descripcion.trim())
       .map((it) => {
         const precioRaw = (it.precio_venta_usd || "").trim().replace(",", ".");
         const precioNum = precioRaw ? parseFloat(precioRaw) : null;
+        const skuUpper = it.sku.trim().toUpperCase();
+        const esExistente = mapaCatalogo.has(skuUpper);
         return {
-          sku: it.sku.trim().toUpperCase(),
+          sku: esExistente || (it.sku_manual && skuUpper) ? skuUpper : null,
+          descripcion: it.descripcion.trim() || null,
+          categoria: it.categoria.trim() || null,
           serial: it.serial.trim() || null,
           cantidad: it.serial.trim()
             ? 1
@@ -246,7 +261,7 @@ export default function PaginaComprasIngresos() {
       });
 
     if (itemsLimpios.length === 0) {
-      setError("Agrega al menos un artículo con SKU.");
+      setError("Agrega al menos un artículo con SKU o descripción.");
       return;
     }
 
@@ -280,17 +295,7 @@ export default function PaginaComprasIngresos() {
       setCostoFleteUsd("0");
       setCostoAduanaUsd("0");
       setTrackingGuia("");
-      setItems([
-        {
-          sku: "",
-          serial: "",
-          cantidad: "1",
-          costo_unitario_usd: "",
-          precio_venta_usd: "",
-          estado_inicial: "PENDIENTE_REVISION",
-          nota: "",
-        },
-      ]);
+      setItems([crearFilaVacia()]);
       setMostrarForm(false);
       void cargarDatos();
     } catch (err) {
@@ -539,7 +544,8 @@ export default function PaginaComprasIngresos() {
               <table className="min-w-full divide-y divide-slate-200 text-xs">
                 <thead className="bg-slate-50 text-left text-slate-600">
                   <tr>
-                    <th className="px-3 py-2">SKU *</th>
+                    <th className="px-3 py-2">Descripción / Nuevo Comp.</th>
+                    <th className="px-3 py-2">SKU (Auto / Catálogo)</th>
                     <th className="px-3 py-2">Serial (equipos)</th>
                     <th className="px-3 py-2 w-20">Cant.</th>
                     <th className="px-3 py-2 w-28">
@@ -562,12 +568,27 @@ export default function PaginaComprasIngresos() {
                       <tr key={idx}>
                         <td className="p-2">
                           <input
-                            list="catalogo-skus-ingreso"
-                            value={it.sku}
-                            onChange={(e) => actualizarFila(idx, "sku", e.target.value)}
-                            placeholder="SKU..."
-                            className="w-full min-w-[140px] rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                            value={it.descripcion}
+                            onChange={(e) => actualizarFila(idx, "descripcion", e.target.value)}
+                            placeholder="Ej: Batería Dell 3190 Original"
+                            className="w-full min-w-[170px] rounded-md border border-slate-300 px-2 py-1.5 text-xs"
                           />
+                        </td>
+                        <td className="p-2">
+                          <div className="space-y-1">
+                            <input
+                              list="catalogo-skus-ingreso"
+                              value={it.sku}
+                              onChange={(e) => actualizarFila(idx, "sku", e.target.value)}
+                              placeholder="Vacío = automático"
+                              className="w-full min-w-[140px] rounded-md border border-slate-300 px-2 py-1.5 font-mono uppercase text-xs"
+                            />
+                            {!it.sku_manual && it.sku.trim() && !mapaCatalogo.has(it.sku.trim().toUpperCase()) && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-[#EDF3FA] text-[#003566] text-[10px] font-bold">
+                                Automático
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-2">
                           <input

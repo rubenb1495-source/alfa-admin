@@ -294,7 +294,16 @@ def _resolver_o_crear_articulo(
         if art is not None:
             return art
 
-    sku_nuevo = item_lote.sku or f"TRN-{item_lote.lote_id}-{item_lote.id}"
+    from app.utils.sku import generar_sku_desde_descripcion
+
+    sku_nuevo = (
+        item_lote.sku
+        or generar_sku_desde_descripcion(
+            bd,
+            descripcion_real or item_lote.descripcion_esperada,
+            "Equipos" if item_lote.tipo_item == "EQUIPO" else item_lote.tipo_item,
+        )
+    )
     existente = bd.query(CatalogoArticulo).filter(CatalogoArticulo.sku == sku_nuevo).first()
     if existente is not None:
         return existente

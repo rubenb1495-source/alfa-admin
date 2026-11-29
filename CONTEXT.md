@@ -18,11 +18,20 @@
    - **Componentes y textos:** Reemplazados por `LogoAlfa.tsx`, `SplashAlfa.tsx`, encabezados PDF (`pdf_nota.py`, `pdf_documentos.py`, `pdf_branding.py`) y plantillas WhatsApp (`whatsapp.ts`) con razón social `ALFA IMPORTACIONES, C.A.`, RIF `J-50793794-1` y dirección `CC Free Market, Local T38, Naguanagua, Valencia`.
 2. **Semilla y Datos Iniciales — COMPLETADO:**
    - `backend-python/app/semilla.py` actualizado con las 3 sedes: **Almacén Guaparo Norte**, **Local T38** (sede central por defecto) y **Local V30-V31**, y usuario administrador inicial `direccion@alfaimportaciones.com` (clave inicial `Alfa2026!`).
-3. **Pendientes de Infraestructura Independiente:**
-   - Crear repositorio GitHub propio para Alfa Importaciones.
-   - Crear base de datos Neon PostgreSQL propia.
-   - Crear proyectos independientes en Vercel (`alfa-importaciones-api` y `alfa-importaciones-web`).
+3. **Infraestructura Independiente y Producción — COMPLETADO:**
+   - Repositorio GitHub: `https://github.com/rubenb1495-source/alfa-admin.git` (`main`).
+   - Base de datos: Neon PostgreSQL con migraciones idempotentes al inicio (`asegurar_columnas_compatibles()`).
+   - Despliegue Vercel: `https://alfa-admin-api.vercel.app` (Backend) y `https://alfa-admin-web.vercel.app` (Frontend).
+4. **Módulos Operativos Recientes — COMPLETADO:**
+   - Alerta obligatoria de cargador al vender equipos en POS (`sin_cargador`) con botón de desbloqueo y constancia en Nota PDF.
+   - Compras Internacionales por lote → Recepción con Primer Costo → Preparación con Costo Final → Trazabilidad Total por Serial.
+   - Recuperación / regeneración de clave olvidada (`¿Olvidaste tu contraseña?`, modal temporal y CLI de emergencia).
+   - Vueltos en Bolívares por Pago Móvil a Tasa USDT (POS → Alertas → Administración → Tesorería/Contabilidad `2.1.05` → Cierre Diario).
+   - Tasa BCV del próximo día hábil en fines de semana directo desde `bcv.org.ve` (`America/Caracas`).
+   - Rol `LIDER_VENTAS`, 2 Equipos de Venta con Metas (`Equipo 1`, `Equipo 2`), Reporte Excel de ventas/comisiones y Pantalla de Ventas en Vivo con Modo TV.
+   - Captura obligatoria del `N° de Orden Cashea` en POS, conciliación rápida, edición auditada por `ADMIN`, PDF, Excel y Cierre Diario.
+   - **Generación automática de SKU desde la descripción** (`app/utils/sku.py` + `frontend/src/servicios/sku.ts`) para componentes, repuestos y accesorios en Catálogo, Ingresos/Compras, Carga Masiva `.xlsx`/`.csv`, Tránsito y Plantillas de Apertura, con unicidad garantizada (`-02`, `-03`, etc.) y vista previa en tiempo real (`GET /api/inventario/componentes/sugerir-sku`).
 
 ## 4. Última Actualización
-- **Fecha:** 2026-11-24
-- **Último cambio:** Personalización completa de identidad visual clara (blanco + azules `#003566` / `#001D3D` / `#000814`), logos de ALFA Digital Store, marca de agua PDF, datos fiscales (`ALFA IMPORTACIONES, C.A.` / `RIF J-50793794-1`) y sucursales iniciales en `semilla.py`.
+- **Fecha:** 2026-11-29
+- **Último cambio:** Implementación completa de generación automática de SKU desde descripción y categoría (`app/utils/sku.py`, `GET /api/inventario/componentes/sugerir-sku`, autocompletado en vivo en Catálogo y Compras, carga masiva `.xlsx` con `sku` opcional y actualización de plantillas de recepción y apertura).

@@ -273,7 +273,7 @@ class TasasPaginadasSalida(BaseModel):
 # ---------------- Catálogo y Precios ----------------
 
 class ArticuloCrearEntrada(BaseModel):
-    sku: str = Field(min_length=2, max_length=80)
+    sku: str | None = Field(default=None, max_length=80)
     descripcion: str = Field(min_length=2, max_length=255)
     tipo: TipoArticulo
     categoria: str = Field(default="General", min_length=1, max_length=100)
@@ -282,10 +282,15 @@ class ArticuloCrearEntrada(BaseModel):
     costo_referencia_usd: Decimal | None = Field(default=None, ge=0)
     fecha_vigencia: date | None = None
 
-    @field_validator("sku")
+    @field_validator("sku", mode="before")
     @classmethod
-    def validar_sku(cls, valor: str) -> str:
-        return normalizar_sku(valor)
+    def validar_sku(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        texto = str(valor).strip()
+        if not texto:
+            return None
+        return normalizar_sku(texto)
 
     @field_validator("descripcion", "categoria")
     @classmethod

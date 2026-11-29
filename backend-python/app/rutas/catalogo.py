@@ -36,9 +36,11 @@ from app.seguridad import (
     puede_ver_costos,
     requerir_roles,
 )
+from app.utils.sku import construir_sku_base, generar_sku_desde_descripcion
 
 
 enrutador = APIRouter(prefix="/api/catalogo", tags=["Catálogo y Precios"])
+enrutador_sku_componentes = APIRouter(tags=["Catálogo y Precios"])
 
 ROLES_GESTION_CATALOGO: tuple[str, ...] = (
     RolUsuario.DIRECCION.value,
@@ -188,24 +190,44 @@ def listar_catalogo(
     ).model_dump()
 
 
+@enrutador.get("/sugerir-sku")
+@enrutador_sku_componentes.get("/api/inventario/componentes/sugerir-sku")
+def sugerir_sku_automatico(
+    descripcion: str = Query(default="", max_length=255),
+    categoria: str | None = Query(default=None, max_length=100),
+    _usuario: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, str]:
+    """Devuelve un SKU único sugerido en tiempo real a partir de la descripción y categoría."""
+    if not descripcion.strip():
+        return {"sku_sugerido": "", "sku_base": ""}
+    base = construir_sku_base(descripcion, categoria)
+    sugerido = generar_sku_desde_descripcion(bd, descripcion, categoria)
+    return {"sku_sugerido": sugerido, "sku_base": base}
+
+
 @enrutador.post("", status_code=status.HTTP_201_CREATED)
 def crear_articulo_catalogo(
     datos: ArticuloCrearEntrada,
     usuario_actual: Usuario = Depends(requerir_roles(*ROLES_GESTION_CATALOGO)),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
-    existente = bd.query(CatalogoArticulo).filter(CatalogoArticulo.sku == datos.sku).first()
-    if existente is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"El SKU '{datos.sku}' ya existe en el catálogo. No se permiten duplicados.",
-        )
+    if datos.sku:
+        sku_final = datos.sku
+        existente = bd.query(CatalogoArticulo).filter(CatalogoArticulo.sku == sku_final).first()
+        if existente is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"El SKU '{sku_final}' ya existe en el catálogo. No se permiten duplicados.",
+            )
+    else:
+        sku_final = generar_sku_desde_descripcion(bd, datos.descripcion, datos.categoria)
 
     hoy = obtener_fecha_hoy()
     fecha_vigencia = datos.fecha_vigencia or hoy
 
     nuevo_articulo = CatalogoArticulo(
-        sku=datos.sku,
+        sku=sku_final,
         descripcion=datos.descripcion,
         tipo=datos.tipo.value,
         categoria=datos.categoria,
