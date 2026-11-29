@@ -136,6 +136,7 @@ class Venta(Base):
     total_promo_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     total_regular_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     es_cashea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    numero_orden_cashea: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
     cashea_inicial_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     cashea_financiado_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     cashea_comision_venta_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
@@ -283,6 +284,7 @@ class VentaCasheaFinanzas(Base):
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("terceros.id"), nullable=True)
     fecha_venta: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     numero_nota: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    numero_orden_cashea: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
 
     tasa_bcv_aplicada: Mapped[Decimal] = mapped_column(Numeric(14, 4), default=Decimal("0"), nullable=False)
     tasa_usdt_aplicada: Mapped[Decimal] = mapped_column(Numeric(14, 4), default=Decimal("0"), nullable=False)

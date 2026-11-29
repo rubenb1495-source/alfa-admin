@@ -120,6 +120,7 @@ def test_paridad_tekio_etiqueta_fragil_cashea_lote_y_apertura(entorno):
             "canal_visita": "Tienda",
             "origen_venta": "PASILLO",
             "entrega": "Tienda",
+            "numero_orden_cashea": "ORD-CSH-999",
             "sin_cargador": True, "items": [{"equipo_id": eqs["PAR-2"]["id"], "cantidad": 1}],
             "pagos": [
                 {"instrumento_id": insts["Efectivo divisas"]["id"], "monto_moneda_origen": 120.0},

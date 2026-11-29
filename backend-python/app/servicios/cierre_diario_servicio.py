@@ -463,6 +463,15 @@ def calcular_saldos_cajas_y_movimientos(
                 "cargos_usd": _r2(sum((Decimal(c.cashea_total_cargos_usd or 0) for c in casheas_hoy), Decimal("0"))),
                 "neto_por_cobrar_usd": _r2(sum((Decimal(c.cashea_neto_por_cobrar_usd or 0) for c in casheas_hoy), Decimal("0"))),
                 "cobrado_hoy_usd": _r2(sum((Decimal(c.monto_cobrado_usd or 0) for c in casheas_cobrados_hoy), Decimal("0"))),
+                "ordenes": [
+                    {
+                        "numero_nota": c.numero_nota,
+                        "numero_orden_cashea": c.numero_orden_cashea or "",
+                        "neto_por_cobrar_usd": _r2(c.cashea_neto_por_cobrar_usd),
+                        "estado": c.estado,
+                    }
+                    for c in casheas_hoy
+                ],
             },
         }
 
@@ -579,6 +588,13 @@ def generar_mensaje_whatsapp_cierre(
                 f"🟣 *CASHEA DEL DÍA:* {cashea['cantidad']} ventas · Inicial {_usd(cashea.get('inicial_usd', 0))} · "
                 f"Financiado {_usd(cashea.get('financiado_usd', 0))} · Neto CxC {_usd(cashea.get('neto_por_cobrar_usd', 0))}"
             )
+            ordenes_c = [
+                f"{o['numero_nota']} ({o['numero_orden_cashea']})"
+                for o in (cashea.get("ordenes") or [])
+                if o.get("numero_orden_cashea")
+            ]
+            if ordenes_c:
+                lineas.append(f"• Órdenes Cashea: {', '.join(ordenes_c)}")
 
         lineas.extend(
             [

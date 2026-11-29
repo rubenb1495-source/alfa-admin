@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
@@ -15,15 +16,18 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.base_datos import obtener_bd
 from app.modelos import TasaDiaria, Usuario
+from app.modelos_admin import AuditLog
 from app.modelos_finanzas import (
     CuentaPorCobrar,
     EstadoCuentaPorCobrar,
+    EstadoVenta,
     EstadoVerificacionPago,
     InstrumentoFinanciero,
     MonedaInstrumento,
     Pago,
     TipoDocumentoPago,
     TipoMovimientoPago,
+    Venta,
     VentaCasheaFinanzas,
 )
 from app.modelos_logistica import Tercero
@@ -49,11 +53,13 @@ def _consultar_registros(
     sucursal_id: int | None,
     estado: str | None,
     q: str | None,
+    orden_cashea: str | None = None,
 ) -> list[VentaCasheaFinanzas]:
     consulta = bd.query(VentaCasheaFinanzas).options(
         joinedload(VentaCasheaFinanzas.sucursal),
         joinedload(VentaCasheaFinanzas.cliente),
         joinedload(VentaCasheaFinanzas.instrumento_cobro),
+        joinedload(VentaCasheaFinanzas.venta),
     )
     if fecha_inicio is not None:
         consulta = consulta.filter(VentaCasheaFinanzas.fecha_venta >= fecha_inicio)
@@ -63,10 +69,14 @@ def _consultar_registros(
         consulta = consulta.filter(VentaCasheaFinanzas.sucursal_id == sucursal_id)
     if estado and estado.strip():
         consulta = consulta.filter(VentaCasheaFinanzas.estado == estado.strip().upper())
+    if orden_cashea and orden_cashea.strip():
+        patron_orden = f"%{orden_cashea.strip()}%"
+        consulta = consulta.filter(VentaCasheaFinanzas.numero_orden_cashea.ilike(patron_orden))
     if q and q.strip():
         patron = f"%{q.strip()}%"
         consulta = consulta.outerjoin(Tercero, VentaCasheaFinanzas.cliente_id == Tercero.id).filter(
             or_(
+                VentaCasheaFinanzas.numero_orden_cashea.ilike(patron),
                 VentaCasheaFinanzas.numero_nota.ilike(patron),
                 VentaCasheaFinanzas.referencia_cobro.ilike(patron),
                 Tercero.nombre.ilike(patron),
@@ -77,12 +87,14 @@ def _consultar_registros(
 
 def _serializar_item(r: VentaCasheaFinanzas) -> dict[str, Any]:
     pendiente_neto = max(Decimal("0"), _q2(Decimal(r.cashea_neto_por_cobrar_usd or 0) - Decimal(r.monto_cobrado_usd or 0)))
+    orden_cashea = r.numero_orden_cashea or (r.venta.numero_orden_cashea if r.venta else None)
     return {
         "id": r.id,
         "venta_id": r.venta_id,
         "cxc_id": r.cxc_id,
         "fecha_venta": r.fecha_venta.isoformat(),
         "numero_nota": r.numero_nota,
+        "numero_orden_cashea": orden_cashea,
         "sucursal_id": r.sucursal_id,
         "sucursal": r.sucursal.nombre if r.sucursal else "",
         "cliente": r.cliente.nombre if r.cliente else "Cliente general",
@@ -117,11 +129,12 @@ def listar_ventas_cashea_finanzas(
     sucursal_id: int | None = Query(default=None),
     estado: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    orden_cashea: str | None = Query(default=None),
     _usuario: Usuario = Depends(requerir_direccion_lectura),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
     """Lista operaciones Cashea alimentadas desde POS con conversiones, 4%+4%+IVA+ISLR y neto real. Solo ADMIN/DIRECTOR."""
-    filas = _consultar_registros(bd, fecha_inicio, fecha_fin, sucursal_id, estado, q)
+    filas = _consultar_registros(bd, fecha_inicio, fecha_fin, sucursal_id, estado, q, orden_cashea)
 
     tot_reg_usd = sum((Decimal(r.total_precio_regular_usd or 0) for r in filas), Decimal("0"))
     tot_reg_usdt = sum((Decimal(r.total_precio_regular_usdt or 0) for r in filas), Decimal("0"))
@@ -302,6 +315,78 @@ def registrar_cobro_cashea(
     }
 
 
+class ActualizarOrdenCasheaEntrada(BaseModel):
+    numero_orden_cashea: str = Field(min_length=1, max_length=80)
+
+
+@enrutador.patch("/{registro_id}/orden")
+def actualizar_orden_cashea(
+    registro_id: int,
+    datos: ActualizarOrdenCasheaEntrada,
+    usuario_actual: Usuario = Depends(requerir_admin),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Permite a ADMIN corregir un error tipográfico en el N° de Orden Cashea con auditoría."""
+    reg = bd.query(VentaCasheaFinanzas).filter(VentaCasheaFinanzas.id == registro_id).first()
+    if reg is None:
+        raise HTTPException(status_code=404, detail="Operación Cashea no encontrada.")
+
+    nueva_orden = datos.numero_orden_cashea.strip().upper()
+    if not nueva_orden:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="El N° de Orden de Cashea no puede estar vacío.",
+        )
+
+    duplicada = (
+        bd.query(Venta)
+        .filter(
+            Venta.id != reg.venta_id,
+            Venta.numero_orden_cashea == nueva_orden,
+            Venta.estado != EstadoVenta.ANULADA.value,
+        )
+        .first()
+    )
+    if duplicada is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"El N° de Orden Cashea '{nueva_orden}' ya pertenece a la venta activa {duplicada.numero_venta}.",
+        )
+
+    anterior = reg.numero_orden_cashea or ""
+    reg.numero_orden_cashea = nueva_orden
+    venta = bd.query(Venta).filter(Venta.id == reg.venta_id).first()
+    if venta is not None:
+        venta.numero_orden_cashea = nueva_orden
+
+    bd.add(
+        AuditLog(
+            usuario_id=usuario_actual.id,
+            usuario_nombre=usuario_actual.nombre,
+            rol=usuario_actual.rol,
+            modulo="CASHEA",
+            accion="EDITAR_ORDEN",
+            entidad_id=str(reg.id),
+            datos_anteriores_json=json.dumps(
+                {"numero_nota": reg.numero_nota, "numero_orden_cashea": anterior},
+                ensure_ascii=False,
+            ),
+            datos_nuevos_json=json.dumps(
+                {"numero_nota": reg.numero_nota, "numero_orden_cashea": nueva_orden},
+                ensure_ascii=False,
+            ),
+        )
+    )
+    bd.commit()
+    bd.refresh(reg)
+    return {
+        "id": reg.id,
+        "venta_id": reg.venta_id,
+        "numero_nota": reg.numero_nota,
+        "numero_orden_cashea": reg.numero_orden_cashea,
+    }
+
+
 @enrutador.get("/excel")
 def exportar_cashea_excel(
     fecha_inicio: date | None = Query(default=None),
@@ -309,16 +394,18 @@ def exportar_cashea_excel(
     sucursal_id: int | None = Query(default=None),
     estado: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    orden_cashea: str | None = Query(default=None),
     _usuario: Usuario = Depends(requerir_direccion_lectura),
     bd: Session = Depends(obtener_bd),
 ) -> StreamingResponse:
-    filas = _consultar_registros(bd, fecha_inicio, fecha_fin, sucursal_id, estado, q)
+    filas = _consultar_registros(bd, fecha_inicio, fecha_fin, sucursal_id, estado, q, orden_cashea)
     wb = Workbook()
     ws = wb.active
     ws.title = "Cashea Finanzas"
 
     headers = [
         "Fecha",
+        "N° Orden Cashea",
         "# Nota",
         "Cliente",
         "Sucursal",
@@ -349,6 +436,7 @@ def exportar_cashea_excel(
         ws.append(
             [
                 it["fecha_venta"],
+                it["numero_orden_cashea"] or "",
                 it["numero_nota"],
                 it["cliente"],
                 it["sucursal"],
@@ -459,6 +547,8 @@ async def preview_liquidacion_cashea_lote(
         mapa_por_clave[reg.numero_nota.strip().upper()] = reg
         if reg.referencia_cobro:
             mapa_por_clave[reg.referencia_cobro.strip().upper()] = reg
+        if reg.numero_orden_cashea:
+            mapa_por_clave[reg.numero_orden_cashea.strip().upper()] = reg
 
     pagos_cashea = (
         bd.query(Pago)

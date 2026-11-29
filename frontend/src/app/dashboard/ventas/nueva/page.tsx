@@ -181,6 +181,7 @@ export default function PaginaNuevaVentaPOS() {
   ]);
 
   const [simulacion, setSimulacion] = useState<SimulacionVenta | null>(null);
+  const [numeroOrdenCashea, setNumeroOrdenCashea] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [ventaCreada, setVentaCreada] = useState<VentaResumen | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -820,6 +821,12 @@ export default function PaginaNuevaVentaPOS() {
       }
     }
 
+    const esVentaCasheaActual = Boolean(simulacion?.usa_cashea || usaCasheaLocal);
+    if (esVentaCasheaActual && !numeroOrdenCashea.trim()) {
+      setError("Debes ingresar el N° de Orden de Cashea para registrar esta venta.");
+      return;
+    }
+
     setGuardando(true);
     try {
       const creada = await solicitarApi<VentaResumen>("/api/ventas", {
@@ -842,6 +849,9 @@ export default function PaginaNuevaVentaPOS() {
             descripcion_servicio: (c.descripcion_servicio ?? "").trim(),
           })),
           pagos: pagosValidos,
+          numero_orden_cashea: esVentaCasheaActual
+            ? numeroOrdenCashea.trim().toUpperCase()
+            : null,
           vuelto_pago_movil: darVueltoBs
             ? {
                 activo: true,
@@ -947,6 +957,7 @@ export default function PaginaNuevaVentaPOS() {
     setOrigenVenta("PASILLO");
     setEntrega("Tienda");
     setQuedaConSaldo(false);
+    setNumeroOrdenCashea("");
     setSinCargadorAutorizado(false);
     setMotivoSinCargador("");
     setNota("");
@@ -2187,15 +2198,39 @@ export default function PaginaNuevaVentaPOS() {
           </div>
 
           {usaCasheaLocal && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-0.5">
-              <p className="font-bold">
-                Modo Cashea activo · Precio Regular obligatorio
-              </p>
-              <p className="text-[11px] text-amber-800">
-                Toda la venta se cobra a <strong>Precio Regular</strong> sin
-                importar el método de la inicial. El monto financiado por Cashea
-                se calcula automáticamente.
-              </p>
+            <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-xs text-amber-900 space-y-2.5">
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Modo Cashea activo · Precio Regular obligatorio
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Toda la venta se cobra a <strong>Precio Regular</strong> sin
+                  importar el método de la inicial. El monto financiado por Cashea
+                  se calcula automáticamente.
+                </p>
+              </div>
+              <div className="pt-2 border-t border-amber-200/80 space-y-1">
+                <label className="block text-[11px] font-black uppercase tracking-wide text-[#003566]">
+                  N° de Orden Cashea *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={numeroOrdenCashea}
+                  onChange={(e) => setNumeroOrdenCashea(e.target.value.toUpperCase())}
+                  placeholder="Ingresa el código de orden de la app Cashea"
+                  className={`w-full px-3 py-2 rounded-lg border-2 text-sm font-mono font-bold uppercase bg-white focus:outline-none ${
+                    !numeroOrdenCashea.trim()
+                      ? "border-rose-400 focus:border-rose-600"
+                      : "border-emerald-400 focus:border-[#003566]"
+                  }`}
+                />
+                {!numeroOrdenCashea.trim() && (
+                  <p className="text-[11px] font-semibold text-rose-700">
+                    Obligatorio para conciliar el pago contra el portal de Cashea Merchant.
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -2606,7 +2641,8 @@ export default function PaginaNuevaVentaPOS() {
               guardando ||
               carrito.length === 0 ||
               ventaCreada !== null ||
-              bloqueadoPorCargador
+              bloqueadoPorCargador ||
+              (usaCasheaEfectivo && !numeroOrdenCashea.trim())
             }
             className="w-full py-3 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-sm cursor-pointer transition-colors"
           >
@@ -2616,6 +2652,8 @@ export default function PaginaNuevaVentaPOS() {
               ? `Nota ${ventaCreada.numero_venta} emitida · Usa el panel inferior`
               : bloqueadoPorCargador
               ? "Agrega un cargador o desbloquea para continuar"
+              : usaCasheaEfectivo && !numeroOrdenCashea.trim()
+              ? "Ingresa el N° de Orden de Cashea para continuar"
               : "Confirmar y Emitir Nota"}
           </button>
         </div>
@@ -2649,6 +2687,11 @@ export default function PaginaNuevaVentaPOS() {
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
                       {ventaCreada.estado}
                     </span>
+                    {ventaCreada.numero_orden_cashea && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-purple-100 border border-purple-300 text-purple-900 font-mono text-xs font-bold">
+                        Orden Cashea: {ventaCreada.numero_orden_cashea}
+                      </span>
+                    )}
                     {ventaCreada.sin_cargador && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">
                         <AlertTriangle className="w-3.5 h-3.5" />

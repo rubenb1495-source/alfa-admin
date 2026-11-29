@@ -478,6 +478,8 @@ def serializar_venta(venta: Venta, incluir_costos: bool) -> dict[str, Any]:
         "creado_en": venta.creado_en.isoformat() if venta.creado_en else None,
         "estado": venta.estado,
         "motivo_anulacion": venta.motivo_anulacion,
+        "es_cashea": bool(getattr(venta, "es_cashea", False)),
+        "numero_orden_cashea": getattr(venta, "numero_orden_cashea", None),
         "sin_cargador": bool(getattr(venta, "sin_cargador", False)),
         "motivo_sin_cargador": getattr(venta, "motivo_sin_cargador", "") or "",
         "nota": venta.nota,
@@ -878,6 +880,32 @@ def crear_venta(
         )
 
     cashea_calc: dict[str, Any] | None = None
+    numero_orden_cashea_norm: str | None = None
+    if calc["usa_cashea"] or calc["total_cashea_usd"] > 0:
+        orden_limpia = (datos.numero_orden_cashea or "").strip().upper()
+        if not orden_limpia:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Debes ingresar el N° de Orden de Cashea para registrar esta venta.",
+            )
+        duplicada = (
+            bd.query(Venta)
+            .filter(
+                Venta.numero_orden_cashea == orden_limpia,
+                Venta.estado != EstadoVenta.ANULADA.value,
+            )
+            .first()
+        )
+        if duplicada is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"El N° de Orden Cashea '{orden_limpia}' ya está registrado en la venta activa "
+                    f"{duplicada.numero_venta}. Verifica el código para evitar duplicados."
+                ),
+            )
+        numero_orden_cashea_norm = orden_limpia
+
     if calc["usa_cashea"] and calc["total_cashea_usd"] > 0:
         from app.servicios.cashea import calcular_desglose_cashea
 
@@ -916,6 +944,7 @@ def crear_venta(
         total_promo_usd=calc["total_promo_usd"],
         total_regular_usd=calc["total_regular_usd"],
         es_cashea=bool(cashea_calc is not None),
+        numero_orden_cashea=numero_orden_cashea_norm,
         cashea_inicial_usd=cashea_calc["inicial_cobrada_usd"] if cashea_calc else Decimal("0"),
         cashea_financiado_usd=cashea_calc["monto_financiado_usd"] if cashea_calc else Decimal("0"),
         cashea_comision_venta_usd=cashea_calc["cashea_comision_venta_usd"] if cashea_calc else Decimal("0"),
@@ -1097,6 +1126,7 @@ def crear_venta(
                     cliente_id=datos.cliente_id,
                     fecha_venta=fecha_op,
                     numero_nota=numero_venta,
+                    numero_orden_cashea=numero_orden_cashea_norm,
                     tasa_bcv_aplicada=cashea_calc["tasa_bcv_aplicada"],
                     tasa_usdt_aplicada=cashea_calc["tasa_usdt_aplicada"],
                     total_precio_regular_usd=cashea_calc["total_precio_regular_usd"],

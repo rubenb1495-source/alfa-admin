@@ -100,6 +100,7 @@ def asegurar_columnas_compatibles() -> None:
                 )
         nuevas_cashea_vta = [
             ("es_cashea", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("numero_orden_cashea", "VARCHAR(80) NULL"),
             ("cashea_inicial_usd", "NUMERIC(14, 2) NOT NULL DEFAULT 0"),
             ("cashea_financiado_usd", "NUMERIC(14, 2) NOT NULL DEFAULT 0"),
             ("cashea_comision_venta_usd", "NUMERIC(14, 2) NOT NULL DEFAULT 0"),
@@ -119,6 +120,30 @@ def asegurar_columnas_compatibles() -> None:
                     conexion.execute(
                         text(f"ALTER TABLE ventas ADD COLUMN {nombre_col} {ddl_col}")
                     )
+        with motor.begin() as conexion:
+            conexion.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_ventas_numero_orden_cashea "
+                    "ON ventas (numero_orden_cashea)"
+                )
+            )
+    if inspector.has_table("ventas_cashea_finanzas"):
+        columnas_vcf = {col["name"] for col in inspector.get_columns("ventas_cashea_finanzas")}
+        if "numero_orden_cashea" not in columnas_vcf:
+            with motor.begin() as conexion:
+                conexion.execute(
+                    text(
+                        "ALTER TABLE ventas_cashea_finanzas "
+                        "ADD COLUMN numero_orden_cashea VARCHAR(80) NULL"
+                    )
+                )
+        with motor.begin() as conexion:
+            conexion.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_ventas_cashea_finanzas_numero_orden_cashea "
+                    "ON ventas_cashea_finanzas (numero_orden_cashea)"
+                )
+            )
     if inspector.has_table("equipos"):
         columnas_eq = {col["name"] for col in inspector.get_columns("equipos")}
         nuevas_equipos = [

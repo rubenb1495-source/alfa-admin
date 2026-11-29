@@ -335,6 +335,14 @@ def generar_pdf_nota_entrega(venta: Venta) -> bytes:
                 f"- {inst_nombre}: {float(p.monto_moneda_origen):,.2f} {p.moneda}{ref}",
             )
             y -= 10
+        orden_cashea = (getattr(venta, "numero_orden_cashea", None) or "").strip()
+        if orden_cashea:
+            pdf.setFont("Helvetica-Bold", 8.2)
+            pdf.setFillColorRGB(0.0, 0.208, 0.40)  # #003566
+            pdf.drawString(0.60 * inch, y, f"N° Orden Cashea: {orden_cashea}")
+            pdf.setFillColorRGB(0.0, 0.031, 0.078)
+            pdf.setFont("Helvetica", 7.8)
+            y -= 10
 
     # Bloque estructurado de Delivery o Envío Nacional si aplica
     datos_entrega = _parsear_datos_entrega(venta)

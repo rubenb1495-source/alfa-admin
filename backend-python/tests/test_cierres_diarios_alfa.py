@@ -220,6 +220,7 @@ def test_cierres_diarios_tienda_vs_general_rbac_y_cuadre_saldos(entorno):
             "canal_visita": "Tienda",
             "origen_venta": "PASILLO",
             "entrega": "Tienda",
+            "numero_orden_cashea": "CSH-S2-001",
             "sin_cargador": True, "items": [{"equipo_id": eqs["CD-S2-2"]["id"], "cantidad": 1}],
             "pagos": [
                 {"instrumento_id": insts["Efectivo divisas"]["id"], "monto_moneda_origen": 180.0},

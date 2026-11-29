@@ -124,6 +124,8 @@ export interface VentaResumen {
   creado_en?: string | null;
   estado: "CUADRADA" | "CON_SALDO" | "ANULADA" | "DEVUELTA";
   motivo_anulacion: string;
+  es_cashea?: boolean;
+  numero_orden_cashea?: string | null;
   sin_cargador?: boolean;
   motivo_sin_cargador?: string;
   nota: string;

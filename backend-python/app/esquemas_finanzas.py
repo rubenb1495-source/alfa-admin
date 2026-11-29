@@ -65,6 +65,7 @@ class VentaCrearEntrada(BaseModel):
     vuelto_usd: Decimal = Field(default=Decimal("0"), ge=0)
     vuelto_pago_movil: VueltoPagoMovilEntrada | None = None
     queda_con_saldo: bool = False
+    numero_orden_cashea: str | None = Field(default=None, max_length=80)
     sin_cargador: bool = False
     motivo_sin_cargador: str = Field(default="", max_length=255)
     nota: str = Field(default="", max_length=1000)

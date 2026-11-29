@@ -107,6 +107,7 @@ export default function PaginaHistorialVentas() {
         .join(" ");
       const texto = [
         v.numero_venta,
+        v.numero_orden_cashea || "",
         v.cliente,
         v.asesor,
         v.tecnico || "",
@@ -253,7 +254,12 @@ export default function PaginaHistorialVentas() {
                 {ventasFiltradas.map((v) => (
                   <tr key={v.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                      {v.numero_venta}
+                      <div>{v.numero_venta}</div>
+                      {v.numero_orden_cashea && (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 text-[10px] font-mono font-bold">
+                          Cashea: {v.numero_orden_cashea}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <p className="font-semibold">{v.fecha}</p>

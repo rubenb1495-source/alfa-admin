@@ -7,6 +7,7 @@ import {
   CreditCard,
   Download,
   Landmark,
+  Pencil,
   Upload,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ interface CasheaOperacionItem {
   venta_id: number;
   fecha_venta: string;
   numero_nota: string;
+  numero_orden_cashea: string | null;
   sucursal_id: number;
   sucursal: string;
   cliente: string;
@@ -103,6 +105,11 @@ export default function PaginaFinanzasCashea() {
   const [guardandoCobro, setGuardandoCobro] = useState(false);
   const [modalLoteAbierto, setModalLoteAbierto] = useState(false);
 
+  // Modal Editar N° Orden Cashea (solo ADMIN)
+  const [itemEditOrden, setItemEditOrden] = useState<CasheaOperacionItem | null>(null);
+  const [nuevaOrdenCashea, setNuevaOrdenCashea] = useState("");
+  const [guardandoOrden, setGuardandoOrden] = useState(false);
+
   const construirParams = useCallback(() => {
     const p = new URLSearchParams();
     if (fechaInicio) p.set("fecha_inicio", fechaInicio);
@@ -152,6 +159,49 @@ export default function PaginaFinanzasCashea() {
     setFechaCobro(fechaHoyCaracas());
     setReferenciaCobro("");
     setError(null);
+  };
+
+  const abrirEditarOrden = (it: CasheaOperacionItem) => {
+    setItemEditOrden(it);
+    setNuevaOrdenCashea(it.numero_orden_cashea || "");
+    setError(null);
+    setExito(null);
+  };
+
+  const guardarOrdenCashea = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemEditOrden) return;
+    const limpia = nuevaOrdenCashea.trim().toUpperCase();
+    if (!limpia) {
+      setError("El N° de Orden de Cashea no puede estar vacío.");
+      return;
+    }
+    setGuardandoOrden(true);
+    setError(null);
+    setExito(null);
+    try {
+      const resp = await solicitarApi<{
+        id: number;
+        numero_nota: string;
+        numero_orden_cashea: string;
+      }>(`/api/finanzas/cashea/${itemEditOrden.id}/orden`, {
+        method: "PATCH",
+        body: JSON.stringify({ numero_orden_cashea: limpia }),
+      });
+      setExito(
+        `N° de Orden Cashea actualizado para la nota ${resp.numero_nota}: ${resp.numero_orden_cashea}.`
+      );
+      setItemEditOrden(null);
+      await cargarDatos();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo actualizar el N° de Orden de Cashea."
+      );
+    } finally {
+      setGuardandoOrden(false);
+    }
   };
 
   const confirmarCobro = async (e: React.FormEvent) => {
@@ -318,7 +368,7 @@ export default function PaginaFinanzasCashea() {
           type="text"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar # nota, cliente o ref..."
+          placeholder="Buscar N° Orden Cashea, # nota, cliente o ref..."
           className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
         />
         <input
@@ -372,9 +422,10 @@ export default function PaginaFinanzasCashea() {
             <table className="w-full text-xs text-left whitespace-nowrap">
               <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
                 <tr>
-                  <th className="px-3 py-3">Fecha</th>
+                  <th className="px-3 py-3 text-[#003566] font-extrabold">N° Orden Cashea</th>
                   <th className="px-3 py-3"># Nota</th>
                   <th className="px-3 py-3">Cliente</th>
+                  <th className="px-3 py-3">Fecha</th>
                   <th className="px-3 py-3">Sucursal</th>
                   <th className="px-3 py-3 text-right">Regular (USD/USDT/Bs)</th>
                   <th className="px-3 py-3 text-right">Inicial</th>
@@ -392,11 +443,32 @@ export default function PaginaFinanzasCashea() {
               <tbody className="divide-y divide-slate-100 cifra-tabular">
                 {items.map((it) => (
                   <tr key={it.id} className="hover:bg-slate-50/70">
-                    <td className="px-3 py-2.5">{it.fecha_venta}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="inline-flex items-center gap-1.5">
+                        {it.numero_orden_cashea ? (
+                          <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 font-mono font-bold text-purple-900 text-[11px]">
+                            {it.numero_orden_cashea}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Sin orden</span>
+                        )}
+                        {esAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => abrirEditarOrden(it)}
+                            title="Corregir N° de Orden Cashea"
+                            className="p-1 rounded hover:bg-slate-200 text-slate-500 hover:text-[#003566] cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-3 py-2.5 font-mono font-bold text-[#003566]">
                       {it.numero_nota}
                     </td>
                     <td className="px-3 py-2.5 font-medium text-slate-800">{it.cliente}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{it.fecha_venta}</td>
                     <td className="px-3 py-2.5 text-slate-600">{it.sucursal}</td>
                     <td className="px-3 py-2.5 text-right">
                       <div className="font-bold text-slate-900">
@@ -470,6 +542,62 @@ export default function PaginaFinanzasCashea() {
         )}
       </div>
 
+      {/* Modal Editar N° Orden Cashea (solo ADMIN) */}
+      {itemEditOrden && esAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="flex items-center justify-between bg-[#003566] px-5 py-3.5 text-white">
+              <span className="font-bold text-sm">
+                Corregir N° Orden Cashea · {itemEditOrden.numero_nota}
+              </span>
+              <button
+                type="button"
+                onClick={() => setItemEditOrden(null)}
+                className="text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={guardarOrdenCashea} className="p-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Cliente: <strong className="text-slate-900">{itemEditOrden.cliente}</strong>. El
+                cambio quedará registrado en la auditoría del sistema y se sincronizará con la
+                venta original.
+              </p>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nuevo N° de Orden Cashea *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nuevaOrdenCashea}
+                  onChange={(e) => setNuevaOrdenCashea(e.target.value.toUpperCase())}
+                  placeholder="Ej. CSH-998877"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setItemEditOrden(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoOrden || !nuevaOrdenCashea.trim()}
+                  className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {guardandoOrden ? "Guardando..." : "Guardar corrección"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal Registrar Cobro de Cashea (solo ADMIN) */}
       {itemCobro && esAdmin && (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
@@ -477,6 +605,7 @@ export default function PaginaFinanzasCashea() {
             <div className="flex items-center justify-between bg-[#003566] px-5 py-3.5 text-white">
               <span className="font-bold text-sm">
                 Registrar Cobro Cashea · {itemCobro.numero_nota}
+                {itemCobro.numero_orden_cashea ? ` (${itemCobro.numero_orden_cashea})` : ""}
               </span>
               <button
                 type="button"
