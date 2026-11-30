@@ -766,7 +766,7 @@ def _validar_planilla(tipo: str, contenido: bytes, bd: Session) -> dict[str, Any
                     }
                 )
             if any(f["datos"]["subtipo"] == "SOCIO" and f["datos"]["activo"] for f in filas_out):
-                if suma_pct != Decimal("100.00"):
+                if abs(suma_pct - Decimal("100.00")) > Decimal("0.02"):
                     errores_globales.append(
                         f"La suma de porcentajes de socios activos debe ser exactamente 100.00% (actual: {suma_pct}%)."
                     )
