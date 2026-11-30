@@ -15,6 +15,9 @@ import {
 import ModalCargaMasiva, {
   descargarPlantillaLogistica,
 } from "@/components/ModalCargaMasiva";
+import ModalCargaMasivaPreparacion, {
+  descargarPlantillaPreparacion28,
+} from "@/components/ModalCargaMasivaPreparacion";
 import { ErrorApi, solicitarApi } from "@/servicios/api";
 import type { Sucursal } from "@/tipos/dominio";
 import type { EquipoInventario } from "@/tipos/logistica";
@@ -35,6 +38,7 @@ const OPCIONES_ESTADO: { valor: string; etiqueta: string; color: string }[] = [
   { valor: "POR_PREPARAR", etiqueta: "Por Preparar", color: "bg-orange-100 text-orange-800" },
   { valor: "EN_PREPARACION", etiqueta: "En Preparación", color: "bg-sky-100 text-sky-800" },
   { valor: "DISPONIBLE", etiqueta: "Disponible (POS)", color: "bg-emerald-100 text-emerald-800" },
+  { valor: "POR_INCIDENCIA", etiqueta: "Por Incidencia (Repuesto)", color: "bg-amber-100 text-amber-900" },
   { valor: "DEFECTUOSO", etiqueta: "Defectuoso", color: "bg-red-100 text-red-700" },
   { valor: "RESERVADO", etiqueta: "Reservado", color: "bg-violet-100 text-violet-800" },
   { valor: "EN_GARANTIA", etiqueta: "En Garantía", color: "bg-indigo-100 text-indigo-800" },
@@ -69,6 +73,7 @@ export default function PaginaPreparaciones() {
 
   // Modal carga masiva e historial
   const [modalMasivo, setModalMasivo] = useState(false);
+  const [modalPrep28, setModalPrep28] = useState(false);
   const [historialEquipo, setHistorialEquipo] = useState<EquipoInventario | null>(null);
   const [historialItems, setHistorialItems] = useState<HistorialEstadoItem[]>([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
@@ -200,19 +205,37 @@ export default function PaginaPreparaciones() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void descargarPlantillaLogistica("PREPARACION_ESTADOS")}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            onClick={() => void descargarPlantillaPreparacion28("xlsx")}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <Download className="h-4 w-4 text-[#003566]" />
-            Descargar Plantilla (.xlsx)
+            Descargar Plantilla (28 columnas)
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalPrep28(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#003566] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#001D3D] shadow-xs cursor-pointer"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Carga Masiva (CSV / Excel)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void descargarPlantillaLogistica("PREPARACION_ESTADOS");
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Estados (.xlsx)
           </button>
           <button
             type="button"
             onClick={() => setModalMasivo(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#003566]/30 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-[#003566] hover:bg-sky-100"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#003566]/30 bg-sky-50 px-3 py-2 text-xs font-semibold text-[#003566] hover:bg-sky-100 cursor-pointer"
           >
-            <FileSpreadsheet className="h-4 w-4" />
-            Carga Masiva
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Solo Estados
           </button>
         </div>
       </div>
@@ -481,6 +504,16 @@ export default function PaginaPreparaciones() {
           </div>
         </div>
       )}
+
+      {/* Modal Carga Masiva 28 Columnas (CSV / Excel) */}
+      <ModalCargaMasivaPreparacion
+        abierto={modalPrep28}
+        alCerrar={() => setModalPrep28(false)}
+        alConfirmarExito={(msg) => {
+          setExito(msg);
+          void cargarDatos();
+        }}
+      />
 
       {/* Modal Carga Masiva */}
       <ModalCargaMasiva

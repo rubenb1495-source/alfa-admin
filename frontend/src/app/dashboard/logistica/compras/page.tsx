@@ -12,11 +12,13 @@ import {
   Plus,
   ShoppingBag,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import ModalCargaMasiva, {
   descargarPlantillaLogistica,
   type TipoCargaMasiva,
 } from "@/components/ModalCargaMasiva";
+import PanelRequisicionesRepuestos from "@/components/PanelRequisicionesRepuestos";
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
@@ -93,6 +95,7 @@ const ETIQUETAS_TAB: Record<
 
 export default function PaginaComprasIngresos() {
   const [tab, setTab] = useState<TipoIngresoTab>("COMPRA_NACIONAL");
+  const [verRequisiciones, setVerRequisiciones] = useState(false);
   const [ingresos, setIngresos] = useState<IngresoResumen[]>([]);
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
   const [catalogo, setCatalogo] = useState<ArticuloCatalogo[]>([]);
@@ -372,12 +375,13 @@ export default function PaginaComprasIngresos() {
             key={t.id}
             type="button"
             onClick={() => {
+              setVerRequisiciones(false);
               setTab(t.id);
               setError(null);
               setExito(null);
             }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-              tab === t.id
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+              !verRequisiciones && tab === t.id
                 ? "bg-[#003566] text-white shadow-xs"
                 : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
             }`}
@@ -386,7 +390,29 @@ export default function PaginaComprasIngresos() {
             {t.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            setVerRequisiciones(true);
+            setMostrarForm(false);
+            setError(null);
+            setExito(null);
+          }}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            verRequisiciones
+              ? "bg-[#003566] text-white shadow-xs"
+              : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          <Wrench className="h-4 w-4" />
+          Requisiciones de Repuestos
+        </button>
       </div>
+
+      {verRequisiciones ? (
+        <PanelRequisicionesRepuestos />
+      ) : (
+        <>
 
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -779,6 +805,8 @@ export default function PaginaComprasIngresos() {
           void cargarDatos();
         }}
       />
+        </>
+      )}
     </div>
   );
 }

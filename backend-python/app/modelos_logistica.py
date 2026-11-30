@@ -58,6 +58,7 @@ class EstadoEquipo(str, Enum):
     POR_PREPARAR = "POR_PREPARAR"
     EN_PREPARACION = "EN_PREPARACION"
     LISTO = "LISTO"
+    POR_INCIDENCIA = "POR_INCIDENCIA"
     DEFECTUOSO = "DEFECTUOSO"
     RESERVADO = "RESERVADO"
     EN_GARANTIA = "EN_GARANTIA"
@@ -227,6 +228,14 @@ class Equipo(Base):
     recibido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     verificado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     fecha_recepcion: Mapped[date | None] = mapped_column(Date, nullable=True)
+    windows_os: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    licencia_bios: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    gpu_video: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    ram_detectada: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    disco_detectado: Mapped[str] = mapped_column(String(220), default="", nullable=False)
+    bateria_salud_real: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    mac_address: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    observaciones_tecnico: Mapped[str] = mapped_column(Text, default="", nullable=False)
     nota: Mapped[str] = mapped_column(Text, default="", nullable=False)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

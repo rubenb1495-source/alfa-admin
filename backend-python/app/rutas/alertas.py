@@ -24,7 +24,7 @@ from app.modelos_logistica import (
     TrasladoDetalle,
 )
 from app.rutas.tasas import obtener_fecha_hoy
-from app.seguridad import requerir_admin, requerir_direccion_lectura
+from app.seguridad import obtener_usuario_actual, requerir_admin, requerir_direccion_lectura
 
 
 enrutador = APIRouter(prefix="/api/alertas", tags=["Alertas Inteligentes"])
@@ -349,6 +349,36 @@ def obtener_resumen_alertas(
     vueltos_vencidos = sum(1 for vp in alertas_vueltos if vp["esta_vencido"])
     vueltos_en_plazo = len(alertas_vueltos) - vueltos_vencidos
 
+    # 5. Alertas Técnicas: Requisiciones de Repuestos marcadas como RECIBIDO (listas para instalar)
+    from app.modelos_taller import EstadoRequisicionRepuesto, RequisicionRepuesto
+
+    reqs_recibidas = (
+        bd.query(RequisicionRepuesto)
+        .options(joinedload(RequisicionRepuesto.sucursal))
+        .filter(RequisicionRepuesto.estado == EstadoRequisicionRepuesto.RECIBIDO.value)
+        .order_by(RequisicionRepuesto.fecha_actualizacion.desc(), RequisicionRepuesto.id.desc())
+        .all()
+    )
+    alertas_repuestos_recibidos = [
+        {
+            "requisicion_id": r.id,
+            "codigo": r.codigo,
+            "equipo_id": r.equipo_id,
+            "serial_equipo": r.serial_equipo,
+            "marca_modelo": r.marca_modelo,
+            "repuesto_solicitado": r.repuesto_solicitado,
+            "prioridad": r.prioridad,
+            "tecnico_nombre": r.tecnico_nombre,
+            "sucursal_nombre": r.sucursal.nombre if r.sucursal else "",
+            "fecha_actualizacion": r.fecha_actualizacion.isoformat() if r.fecha_actualizacion else None,
+            "mensaje": (
+                f"Repuesto recibido en almacén para Serial {r.serial_equipo}: "
+                f"{r.repuesto_solicitado} ({r.codigo}). Listo para instalar."
+            ),
+        }
+        for r in reqs_recibidas
+    ]
+
     return {
         "fecha_evaluacion": hoy.isoformat(),
         "configuracion": {
@@ -358,8 +388,14 @@ def obtener_resumen_alertas(
         },
         "contadores": {
             "total_criticas": criticas_inv + criticas_cxp + len(alertas_seguridad) + vueltos_vencidos,
-            "total_preventivas": preventivas_inv + preventivas_cxp + vueltos_en_plazo,
-            "total_alertas": len(alertas_inventario) + len(alertas_cxp) + len(alertas_seguridad) + len(alertas_vueltos),
+            "total_preventivas": preventivas_inv + preventivas_cxp + vueltos_en_plazo + len(alertas_repuestos_recibidos),
+            "total_alertas": (
+                len(alertas_inventario)
+                + len(alertas_cxp)
+                + len(alertas_seguridad)
+                + len(alertas_vueltos)
+                + len(alertas_repuestos_recibidos)
+            ),
             "agotados": criticas_inv,
             "stock_bajo": preventivas_inv,
             "cxp_criticas": criticas_cxp,
@@ -368,13 +404,51 @@ def obtener_resumen_alertas(
             "vueltos_pendientes_total": len(alertas_vueltos),
             "vueltos_vencidos": vueltos_vencidos,
             "vueltos_en_plazo": vueltos_en_plazo,
+            "repuestos_recibidos_total": len(alertas_repuestos_recibidos),
             "monto_total_cxp_alerta_usd": _r2(monto_total_cxp),
         },
         "inventario": alertas_inventario,
         "cuentas_por_pagar": alertas_cxp,
         "seguridad": alertas_seguridad,
         "vueltos_pendientes": alertas_vueltos,
+        "repuestos_recibidos": alertas_repuestos_recibidos,
     }
+
+
+@enrutador.get("/repuestos-recibidos")
+def listar_alertas_repuestos_recibidos(
+    _usuario: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd),
+) -> list[dict[str, Any]]:
+    """Lista alertas de repuestos ya recibidos en almacén con su Serial asociado (visible también para TECNICO)."""
+    from app.modelos_taller import EstadoRequisicionRepuesto, RequisicionRepuesto
+
+    reqs = (
+        bd.query(RequisicionRepuesto)
+        .options(joinedload(RequisicionRepuesto.sucursal))
+        .filter(RequisicionRepuesto.estado == EstadoRequisicionRepuesto.RECIBIDO.value)
+        .order_by(RequisicionRepuesto.fecha_actualizacion.desc(), RequisicionRepuesto.id.desc())
+        .all()
+    )
+    return [
+        {
+            "requisicion_id": r.id,
+            "codigo": r.codigo,
+            "equipo_id": r.equipo_id,
+            "serial_equipo": r.serial_equipo,
+            "marca_modelo": r.marca_modelo,
+            "repuesto_solicitado": r.repuesto_solicitado,
+            "prioridad": r.prioridad,
+            "tecnico_nombre": r.tecnico_nombre,
+            "sucursal_nombre": r.sucursal.nombre if r.sucursal else "",
+            "fecha_actualizacion": r.fecha_actualizacion.isoformat() if r.fecha_actualizacion else None,
+            "mensaje": (
+                f"Repuesto recibido en almacén para Serial {r.serial_equipo}: "
+                f"{r.repuesto_solicitado} ({r.codigo}). Listo para instalar."
+            ),
+        }
+        for r in reqs
+    ]
 
 
 @enrutador.patch("/configuracion")
