@@ -365,7 +365,7 @@ def generar_pdf_lista_precios(
                 pdf.drawString(
                     0.50 * inch,
                     0.48 * inch,
-                    "Disponibilidad sujeta a inventario al momento de la compra · Garantía de 180 días Alfa Digital Store.",
+                    "Equipos Refurbished (usados certificados) · 6 meses de garantía · Batería con aval mínimo de 2 horas · Alfa Digital Store.",
                 )
                 pdf.showPage()
                 pagina += 1
@@ -414,6 +414,49 @@ def generar_pdf_lista_precios(
             pdf.line(0.50 * inch, y - alto_fila + 0.16 * inch, ancho - 0.50 * inch, y - alto_fila + 0.16 * inch)
             y -= alto_fila
 
+    # Recuadro destacado con condiciones oficiales (Refurbished, 6 meses garantía, batería mín. 2h)
+    alto_caja_cond = 0.78 * inch
+    if y - alto_caja_cond < 0.88 * inch:
+        pdf.showPage()
+        pagina += 1
+        y = iniciar_pagina(pagina)
+
+    y_caja_top = y - 0.10 * inch
+    y_caja_bottom = y_caja_top - alto_caja_cond
+    pdf.setFillColorRGB(0.929, 0.953, 0.980)  # #EDF3FA
+    pdf.setStrokeColorRGB(0.0, 0.208, 0.40)   # #003566
+    pdf.setLineWidth(1.0)
+    pdf.roundRect(
+        0.50 * inch,
+        y_caja_bottom,
+        ancho - 1.0 * inch,
+        alto_caja_cond,
+        6,
+        fill=1,
+        stroke=1,
+    )
+    pdf.setFillColorRGB(0.0, 0.208, 0.40)     # #003566
+    pdf.setFont("Helvetica-Bold", 8.5)
+    pdf.drawString(0.64 * inch, y_caja_top - 0.18 * inch, "CONDICIONES DE NUESTROS EQUIPOS")
+
+    pdf.setFillColorRGB(0.0, 0.031, 0.078)    # #000814
+    pdf.setFont("Helvetica", 8.0)
+    pdf.drawString(
+        0.64 * inch,
+        y_caja_top - 0.35 * inch,
+        "• Condición: Equipos Refurbished (usados certificados) en excelente estado.",
+    )
+    pdf.drawString(
+        0.64 * inch,
+        y_caja_top - 0.50 * inch,
+        "• Garantía: 6 meses de garantía.",
+    )
+    pdf.drawString(
+        0.64 * inch,
+        y_caja_top - 0.65 * inch,
+        "• Batería: Aval mínimo de duración de 2 horas.",
+    )
+
     # Pie corporativo final
     pdf.setFillColorRGB(0.45, 0.45, 0.45)
     pdf.setFont("Helvetica-Oblique", 7.6)
@@ -426,7 +469,7 @@ def generar_pdf_lista_precios(
     pdf.drawString(
         0.50 * inch,
         0.41 * inch,
-        "Todos nuestros equipos incluyen 180 días de garantía Alfa Digital Store · CC Free Market, Local T38",
+        "Equipos Refurbished (usados certificados) · 6 meses de garantía · Batería mín. 2h · Alfa Digital Store · CC Free Market, Local T38",
     )
 
     pdf.save()

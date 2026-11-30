@@ -411,7 +411,12 @@ export function formatearWhatsAppListaPrecios(
 
   lineas.push(
     "",
-    "🛡️ _Todos nuestros equipos incluyen 180 días de garantía ALFA DIGITAL STORE._",
+    "────────────────────────",
+    "ℹ️ *CONDICIONES DE NUESTROS EQUIPOS:*",
+    "• Equipos *Refurbished (usados certificados)* en excelente estado.",
+    "• *6 meses de garantía*.",
+    "• Batería con *aval mínimo de duración de 2 horas*.",
+    "────────────────────────",
     "📲 WhatsApp: CC Free Market, Local T38 · Naguanagua, Valencia"
   );
   return lineas.join("\n");
