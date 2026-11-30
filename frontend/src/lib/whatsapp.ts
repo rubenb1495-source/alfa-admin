@@ -409,6 +409,14 @@ export function formatearWhatsAppListaPrecios(
     }
   }
 
+  const contacto = lista.contacto_asesora;
+  const lineaContacto =
+    contacto?.nombre && contacto?.telefono
+      ? `📲 *Asesoría y Pedidos:* ${contacto.nombre} · ${contacto.telefono}`
+      : contacto?.etiqueta_contacto
+        ? `📲 *Asesoría y Pedidos:* ${contacto.etiqueta_contacto}`
+        : "📍 CC Free Market, Local T38 / V30-V31 · Naguanagua, Valencia";
+
   lineas.push(
     "",
     "────────────────────────",
@@ -417,7 +425,7 @@ export function formatearWhatsAppListaPrecios(
     "• *6 meses de garantía*.",
     "• Batería con *aval mínimo de duración de 2 horas*.",
     "────────────────────────",
-    "📲 WhatsApp: CC Free Market, Local T38 · Naguanagua, Valencia"
+    lineaContacto
   );
   return lineas.join("\n");
 }

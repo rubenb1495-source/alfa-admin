@@ -8,10 +8,13 @@ import {
 } from "@/lib/whatsapp";
 import {
   descargarPdfApi,
+  esRolAdministrativo,
   solicitarApi,
 } from "@/servicios/api";
+import { usarSesion } from "@/contexto/SesionContexto";
 import type { Sucursal } from "@/tipos/dominio";
 import type {
+  AsesoraContactoLista,
   ListaPreciosRespuesta,
   TipoPrecioLista,
 } from "@/tipos/operaciones";
@@ -25,8 +28,14 @@ export default function BarraListaPrecios({
   sucursalInicialId = "",
   categoria = "",
 }: BarraListaPreciosProps) {
+  const { usuario } = usarSesion();
+  const puedeElegirAsesora = Boolean(
+    usuario && (esRolAdministrativo(usuario.rol) || usuario.rol === "DIRECTOR")
+  );
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
+  const [asesoras, setAsesoras] = useState<AsesoraContactoLista[]>([]);
   const [sucursalId, setSucursalId] = useState(sucursalInicialId);
+  const [asesoraId, setAsesoraId] = useState("");
   const [tipoPrecio, setTipoPrecio] = useState<TipoPrecioLista>("PROMO");
   const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [copiandoWa, setCopiandoWa] = useState(false);
@@ -40,6 +49,14 @@ export default function BarraListaPrecios({
   }, []);
 
   useEffect(() => {
+    if (!puedeElegirAsesora) return;
+    const qs = sucursalId ? `?sucursal_id=${encodeURIComponent(sucursalId)}` : "";
+    solicitarApi<AsesoraContactoLista[]>(`/api/catalogo/asesoras-contacto${qs}`)
+      .then((res) => setAsesoras(res))
+      .catch(() => setAsesoras([]));
+  }, [puedeElegirAsesora, sucursalId]);
+
+  useEffect(() => {
     setSucursalId(sucursalInicialId);
   }, [sucursalInicialId]);
 
@@ -48,6 +65,7 @@ export default function BarraListaPrecios({
     params.set("tipo_precio", tipoPrecio);
     if (sucursalId) params.set("sucursal_id", sucursalId);
     if (categoria.trim()) params.set("categoria", categoria.trim());
+    if (puedeElegirAsesora && asesoraId) params.set("asesora_id", asesoraId);
     return `?${params.toString()}`;
   };
 
@@ -136,7 +154,10 @@ export default function BarraListaPrecios({
 
         <select
           value={sucursalId}
-          onChange={(e) => setSucursalId(e.target.value)}
+          onChange={(e) => {
+            setSucursalId(e.target.value);
+            setAsesoraId("");
+          }}
           className="rounded-xl border border-neutral-200 bg-white/90 px-3 py-2 text-xs font-medium text-alfa-marino focus:outline-none focus:ring-2 focus:ring-alfa-azul/40"
           aria-label="Sucursal para lista de precios"
         >
@@ -147,6 +168,22 @@ export default function BarraListaPrecios({
             </option>
           ))}
         </select>
+
+        {puedeElegirAsesora && (
+          <select
+            value={asesoraId}
+            onChange={(e) => setAsesoraId(e.target.value)}
+            className="rounded-xl border border-neutral-200 bg-white/90 px-3 py-2 text-xs font-medium text-alfa-marino focus:outline-none focus:ring-2 focus:ring-alfa-azul/40"
+            aria-label="Asesora de contacto para lista de precios"
+          >
+            <option value="">Asesora: Todas / Sede</option>
+            {asesoras.map((a) => (
+              <option key={a.id} value={String(a.id)}>
+                {a.nombre} ({a.telefono})
+              </option>
+            ))}
+          </select>
+        )}
 
         <button
           type="button"

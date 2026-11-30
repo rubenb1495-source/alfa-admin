@@ -302,6 +302,7 @@ def generar_pdf_lista_precios(
     fecha_emision: date,
     tasa_bcv: Decimal = Decimal("0"),
     tipo_precio: str = "PROMO",
+    contacto_asesora: dict[str, Any] | None = None,
 ) -> bytes:
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=letter)
@@ -414,8 +415,19 @@ def generar_pdf_lista_precios(
             pdf.line(0.50 * inch, y - alto_fila + 0.16 * inch, ancho - 0.50 * inch, y - alto_fila + 0.16 * inch)
             y -= alto_fila
 
+    # Construir línea de contacto comercial (solo Asesora Comercial / Sede, nunca Administración)
+    linea_contacto = ""
+    if contacto_asesora:
+        nom_as = str(contacto_asesora.get("nombre") or "").strip()
+        tel_as = str(contacto_asesora.get("telefono") or "").strip()
+        etiq = str(contacto_asesora.get("etiqueta_contacto") or "").strip()
+        if nom_as and tel_as:
+            linea_contacto = f"Asesora: {nom_as} · Tel: {tel_as}"
+        elif etiq:
+            linea_contacto = f"Asesoría y Pedidos: {etiq}"
+
     # Recuadro destacado con condiciones oficiales (Refurbished, 6 meses garantía, batería mín. 2h)
-    alto_caja_cond = 0.78 * inch
+    alto_caja_cond = 0.96 * inch if linea_contacto else 0.78 * inch
     if y - alto_caja_cond < 0.88 * inch:
         pdf.showPage()
         pagina += 1
@@ -456,6 +468,10 @@ def generar_pdf_lista_precios(
         y_caja_top - 0.65 * inch,
         "• Batería: Aval mínimo de duración de 2 horas.",
     )
+    if linea_contacto:
+        pdf.setFillColorRGB(0.0, 0.208, 0.40)  # #003566
+        pdf.setFont("Helvetica-Bold", 8.2)
+        pdf.drawString(0.64 * inch, y_caja_top - 0.83 * inch, linea_contacto)
 
     # Pie corporativo final
     pdf.setFillColorRGB(0.45, 0.45, 0.45)
@@ -466,11 +482,12 @@ def generar_pdf_lista_precios(
         else "Precios expresados en USD Divisas. Disponibilidad sujeta a inventario al momento de la compra."
     )
     pdf.drawString(0.50 * inch, 0.55 * inch, texto_pie)
-    pdf.drawString(
-        0.50 * inch,
-        0.41 * inch,
-        "Equipos Refurbished (usados certificados) · 6 meses de garantía · Batería mín. 2h · Alfa Digital Store · CC Free Market, Local T38",
+    pie_contacto = (
+        f"{linea_contacto} · Alfa Digital Store · CC Free Market, Naguanagua, Valencia"
+        if linea_contacto
+        else "Equipos Refurbished (usados certificados) · 6 meses de garantía · Batería mín. 2h · Alfa Digital Store · CC Free Market, Local T38"
     )
+    pdf.drawString(0.50 * inch, 0.41 * inch, pie_contacto)
 
     pdf.save()
     return buffer.getvalue()

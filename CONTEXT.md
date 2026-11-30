@@ -36,3 +36,5 @@
 ## 4. Última Actualización
 - **Fecha:** 2026-11-29
 - **Último cambio:** Implementación de **Iniciar sesión con Google** (`POST /api/auth/google`, `test_auth_google.py` y botón Google Identity Services en `/login`) manteniendo intacto el login tradicional y la estética clara de Alfa (`#003566`).
+
+- **Lista de Precios (WhatsApp + PDF):** Incluye de forma fija las condiciones comerciales (*Equipos Refurbished usados certificados*, *6 meses de garantía* y *batería con aval mínimo de 2 horas*) y resuelve automáticamente el teléfono de contacto de la **Asesora Comercial** (`ASESORA`, `LIDER_VENTAS`, `LIDER`, `ENCARGADO_TIENDA`) sin exponer jamás el teléfono de Administración. Para `DIRECCION` / `ADMINISTRACION` / `DIRECTOR`, `BarraListaPrecios` ofrece el selector opcional **Asesora de contacto** (`GET /api/catalogo/asesoras-contacto`, `?asesora_id=...`). Verificado en `tests/test_lista_precios_asesora.py`.

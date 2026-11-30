@@ -722,11 +722,128 @@ def descargar_pdf_devolucion_garantia(
 # =====================================================================
 
 
+ROLES_COMERCIALES_CONTACTO = {
+    "ASESORA",
+    "LIDER",
+    "LIDER_VENTAS",
+    "LIDER_COMERCIAL",
+    "ENCARGADO_TIENDA",
+}
+
+
+def _resolver_contacto_asesora(
+    bd: Session,
+    usuario_actual: Usuario | None,
+    asesora_id: int | None = None,
+    sucursal_id: int | None = None,
+) -> dict[str, Any]:
+    """
+    Resuelve el nombre y teléfono de la Asesora Comercial para la Lista de Precios.
+    - Si se indica `asesora_id` explícito, usa esa asesora activa.
+    - Si quien consulta es ASESORA / LIDER_VENTAS / LIDER / ENCARGADO_TIENDA, usa su propio perfil.
+    - Si es DIRECCION / ADMINISTRACION sin `asesora_id`, devuelve las asesoras activas de la sede.
+    - Nunca devuelve el teléfono de Administración ni Depósito/Taller.
+    """
+    def _asesoras_de_sede(suc_id: int | None) -> list[Usuario]:
+        q = (
+            bd.query(Usuario)
+            .filter(
+                Usuario.activo.is_(True),
+                Usuario.rol.in_(ROLES_COMERCIALES_CONTACTO),
+            )
+            .order_by(Usuario.nombre.asc())
+        )
+        if suc_id is not None:
+            de_sede = [u for u in q.filter(Usuario.sucursal_id == suc_id).all() if (u.telefono or "").strip()]
+            if de_sede:
+                return de_sede
+        return [u for u in q.all() if (u.telefono or "").strip()]
+
+    # 1. Selección explícita (ej. Dirección/Administración elige una asesora)
+    if asesora_id is not None:
+        asesora = (
+            bd.query(Usuario)
+            .filter(Usuario.id == asesora_id, Usuario.activo.is_(True))
+            .first()
+        )
+        if asesora is not None:
+            tel = (asesora.telefono or "").strip()
+            if tel:
+                return {
+                    "modo": "ASESORA",
+                    "asesora_id": asesora.id,
+                    "nombre": asesora.nombre,
+                    "telefono": tel,
+                    "etiqueta_contacto": f"{asesora.nombre} · {tel}",
+                    "contactos_sede": [],
+                }
+            suc_respaldo = asesora.sucursal_id or sucursal_id
+            sede_list = _asesoras_de_sede(suc_respaldo)
+            if sede_list:
+                tel_sede = (sede_list[0].telefono or "").strip()
+                return {
+                    "modo": "ASESORA",
+                    "asesora_id": asesora.id,
+                    "nombre": asesora.nombre,
+                    "telefono": tel_sede,
+                    "etiqueta_contacto": f"{asesora.nombre} · {tel_sede}",
+                    "contactos_sede": [],
+                }
+
+    # 2. Usuario autenticado con rol comercial
+    if usuario_actual is not None and (usuario_actual.rol or "").upper() in ROLES_COMERCIALES_CONTACTO:
+        tel_propio = (usuario_actual.telefono or "").strip()
+        if tel_propio:
+            return {
+                "modo": "ASESORA",
+                "asesora_id": usuario_actual.id,
+                "nombre": usuario_actual.nombre,
+                "telefono": tel_propio,
+                "etiqueta_contacto": f"{usuario_actual.nombre} · {tel_propio}",
+                "contactos_sede": [],
+            }
+        # Respaldo: otra asesora comercial de su sucursal asignada (nunca Administración)
+        sede_list = _asesoras_de_sede(usuario_actual.sucursal_id or sucursal_id)
+        if sede_list:
+            tel_sede = (sede_list[0].telefono or "").strip()
+            return {
+                "modo": "ASESORA",
+                "asesora_id": usuario_actual.id,
+                "nombre": usuario_actual.nombre,
+                "telefono": tel_sede,
+                "etiqueta_contacto": f"{usuario_actual.nombre} · {tel_sede}",
+                "contactos_sede": [],
+            }
+
+    # 3. Dirección / Administración sin asesora específica: asesoras activas de la sucursal filtrada
+    sede_list = _asesoras_de_sede(sucursal_id)
+    contactos = [
+        {
+            "id": u.id,
+            "nombre": u.nombre,
+            "telefono": (u.telefono or "").strip(),
+            "sucursal_id": u.sucursal_id,
+        }
+        for u in sede_list[:6]
+    ]
+    etiqueta = " · ".join(f"{c['nombre']}: {c['telefono']}" for c in contactos[:3])
+    return {
+        "modo": "SEDE",
+        "asesora_id": None,
+        "nombre": None,
+        "telefono": None,
+        "etiqueta_contacto": etiqueta,
+        "contactos_sede": contactos,
+    }
+
+
 def _construir_lista_precios(
     bd: Session,
     sucursal_id: int | None = None,
     categoria: str | None = None,
     tipo_precio: str = "PROMO",
+    usuario_actual: Usuario | None = None,
+    asesora_id: int | None = None,
 ) -> dict[str, Any]:
     hoy = obtener_fecha_hoy()
     tasa_bcv, _, recargo_pct = _obtener_tasa_actual(bd, hoy)
@@ -796,6 +913,12 @@ def _construir_lista_precios(
             agrupado[clave] = item_base
         agrupado[clave]["disponibles"] += 1
 
+    contacto_asesora = _resolver_contacto_asesora(
+        bd,
+        usuario_actual=usuario_actual,
+        asesora_id=asesora_id,
+        sucursal_id=sucursal_id,
+    )
     items = sorted(agrupado.values(), key=lambda x: (x["categoria"], x["modelo"], x["caracteristicas"]))
     respuesta: dict[str, Any] = {
         "fecha_emision": hoy.isoformat(),
@@ -803,6 +926,7 @@ def _construir_lista_precios(
         "tipo_precio": modo,
         "total_modelos": len(items),
         "total_unidades": sum(i["disponibles"] for i in items),
+        "contacto_asesora": contacto_asesora,
         "items": items,
     }
     if modo == "REGULAR":
@@ -810,12 +934,45 @@ def _construir_lista_precios(
     return respuesta
 
 
+@enrutador.get("/catalogo/asesoras-contacto")
+def listar_asesoras_contacto(
+    sucursal_id: int | None = Query(default=None),
+    _usuario: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd),
+) -> list[dict[str, Any]]:
+    """Lista las asesoras y líderes comerciales activos con su teléfono para selector de Lista de Precios."""
+    q = (
+        bd.query(Usuario)
+        .options(joinedload(Usuario.sucursal))
+        .filter(
+            Usuario.activo.is_(True),
+            Usuario.rol.in_(ROLES_COMERCIALES_CONTACTO),
+        )
+        .order_by(Usuario.nombre.asc())
+    )
+    if sucursal_id is not None:
+        q = q.filter(Usuario.sucursal_id == sucursal_id)
+    return [
+        {
+            "id": u.id,
+            "nombre": u.nombre,
+            "rol": u.rol,
+            "telefono": (u.telefono or "").strip(),
+            "sucursal_id": u.sucursal_id,
+            "sucursal_nombre": u.sucursal.nombre if u.sucursal else None,
+        }
+        for u in q.all()
+        if (u.telefono or "").strip()
+    ]
+
+
 @enrutador.get("/catalogo/lista-precios")
 def obtener_lista_precios(
     sucursal_id: int | None = Query(default=None),
     categoria: str | None = Query(default=None),
     tipo_precio: str = Query(default="PROMO"),
-    _usuario: Usuario = Depends(obtener_usuario_actual),
+    asesora_id: int | None = Query(default=None),
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
     return _construir_lista_precios(
@@ -823,6 +980,8 @@ def obtener_lista_precios(
         sucursal_id=sucursal_id,
         categoria=categoria,
         tipo_precio=tipo_precio,
+        usuario_actual=usuario_actual,
+        asesora_id=asesora_id,
     )
 
 
@@ -831,7 +990,8 @@ def descargar_lista_precios_pdf(
     sucursal_id: int | None = Query(default=None),
     categoria: str | None = Query(default=None),
     tipo_precio: str = Query(default="PROMO"),
-    _usuario: Usuario = Depends(obtener_usuario_actual),
+    asesora_id: int | None = Query(default=None),
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
     bd: Session = Depends(obtener_bd),
 ) -> Response:
     datos = _construir_lista_precios(
@@ -839,6 +999,8 @@ def descargar_lista_precios_pdf(
         sucursal_id=sucursal_id,
         categoria=categoria,
         tipo_precio=tipo_precio,
+        usuario_actual=usuario_actual,
+        asesora_id=asesora_id,
     )
     pdf_bytes = generar_pdf_lista_precios(
         items=datos["items"],
@@ -846,6 +1008,7 @@ def descargar_lista_precios_pdf(
         fecha_emision=date.fromisoformat(datos["fecha_emision"]),
         tasa_bcv=Decimal(str(datos.get("tasa_bcv", 0))),
         tipo_precio=datos["tipo_precio"],
+        contacto_asesora=datos.get("contacto_asesora"),
     )
     sufijo = datos["tipo_precio"].lower()
     return Response(
