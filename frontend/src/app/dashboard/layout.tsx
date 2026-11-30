@@ -379,7 +379,7 @@ export default function DisenoDashboard({
   };
 
   return (
-    <div className="min-h-screen flex text-[#000814] relative">
+    <div className="min-h-screen flex text-[#000814] relative isolate">
       {/* Sidebar escritorio claro translúcido (glassmorphism) */}
       <aside
         className={`hidden lg:flex lg:flex-col bg-white/80 backdrop-blur-lg border-r border-gray-200/70 shadow-[0_8px_30px_rgb(0,0,0,0.04)] shrink-0 z-20 transition-all duration-200 ${
@@ -559,7 +559,7 @@ export default function DisenoDashboard({
         {/* Marca de agua sutil fija detrás del contenido del dashboard */}
         <div
           aria-hidden="true"
-          className="marca-agua-alfa pointer-events-none select-none fixed inset-0 lg:left-64 z-0 flex items-center justify-center opacity-[0.04]"
+          className="marca-agua-alfa pointer-events-none select-none fixed inset-0 lg:left-64 -z-10 flex items-center justify-center opacity-[0.04]"
         >
           <img
             src="/brand/alfa-isotipo.png"
@@ -699,7 +699,7 @@ export default function DisenoDashboard({
           alCerrar={() => setModalClaveAbierto(false)}
         />
 
-        <main className="relative z-10 flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
+        <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
           {avisoPermiso && (
             <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
               <span className="flex items-center gap-2">
