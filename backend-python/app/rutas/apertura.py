@@ -337,7 +337,8 @@ def estado_apertura(
             "paso": 6,
             "titulo": PLANTILLAS_APERTURA_META["personal_nomina_socios"]["titulo"],
             "archivo": PLANTILLAS_APERTURA_META["personal_nomina_socios"]["archivo"],
-            "cargado": "IMPORTAR_PERSONAL_NOMINA_SOCIOS" in acciones_auditoria,
+            "cargado": "IMP_PERSONAL_NOMINA_SOCIOS" in acciones_auditoria
+            or "COMPOSICION_SOCIOS_APERTURA" in acciones_auditoria,
         },
     ]
 
@@ -1255,7 +1256,7 @@ async def confirmar_importar_apertura(
                 usuario_nombre=usuario_actual.nombre,
                 rol=usuario_actual.rol,
                 modulo="APERTURA",
-                accion=f"IMPORTAR_{tipo.upper()}",
+                accion=f"IMP_{tipo.upper()}"[:30],
                 entidad_id=FECHA_APERTURA_OFICIAL,
                 datos_anteriores_json="{}",
                 datos_nuevos_json=json.dumps(
