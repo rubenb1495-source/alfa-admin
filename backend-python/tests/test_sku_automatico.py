@@ -231,10 +231,11 @@ def test_plantillas_excel_incluyen_instruccion_sku_opcional(entorno):
     texto_inst = " ".join(str(row[0] or "") for row in wb["Instrucciones"].iter_rows(values_only=True)).lower()
     assert "opcional" in texto_inst and "automáticamente" in texto_inst
 
-    # Plantilla ZIP de apertura (03_inventario_componentes_alfa.xlsx)
+    # Plantilla ZIP de apertura oficial (03_Inventario_Componentes_Accesorios.xlsx)
     r_zip = client.get("/api/apertura/plantillas-zip", headers=headers)
     assert r_zip.status_code == 200
     with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
-        wb_comp = load_workbook(io.BytesIO(zf.read("03_inventario_componentes_alfa.xlsx")))
-        texto_comp = " ".join(str(row[0] or "") for row in wb_comp["Instrucciones"].iter_rows(values_only=True)).lower()
+        wb_comp = load_workbook(io.BytesIO(zf.read("03_Inventario_Componentes_Accesorios.xlsx")))
+        ws_comp = wb_comp.active
+        texto_comp = " ".join(str(cell.value or "") for cell in ws_comp[2]).lower()
         assert "opcional" in texto_comp and "automáticamente" in texto_comp
