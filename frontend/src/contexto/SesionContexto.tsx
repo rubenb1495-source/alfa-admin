@@ -10,6 +10,7 @@ interface ValorContextoSesion {
   tasaHoy: TasaHoy | null;
   cargandoTasa: boolean;
   iniciarSesion: (correo: string, clave: string) => Promise<void>;
+  iniciarSesionGoogle: (credential: string) => Promise<void>;
   cerrarSesion: () => void;
   recargarTasaHoy: () => Promise<void>;
   actualizarTasaHoyLocal: (tasa: TasaHoy) => void;
@@ -81,6 +82,27 @@ export function ProveedorSesion({ children }: { children: React.ReactNode }) {
     [recargarTasaHoy]
   );
 
+  const iniciarSesionGoogle = useCallback(
+    async (credential: string) => {
+      const respuesta = await solicitarApi<RespuestaLogin>("/api/auth/google", {
+        method: "POST",
+        body: JSON.stringify({ credential }),
+      });
+      guardarToken(respuesta.token);
+      const usr = {
+        ...respuesta.usuario,
+        debe_cambiar_clave: Boolean(
+          respuesta.debe_cambiar_clave ?? respuesta.usuario.debe_cambiar_clave
+        ),
+      };
+      setUsuario(usr);
+      if (!usr.debe_cambiar_clave) {
+        await recargarTasaHoy();
+      }
+    },
+    [recargarTasaHoy]
+  );
+
   const cerrarSesion = useCallback(() => {
     if (obtenerToken()) {
       void solicitarApi("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -107,6 +129,7 @@ export function ProveedorSesion({ children }: { children: React.ReactNode }) {
         tasaHoy,
         cargandoTasa,
         iniciarSesion,
+        iniciarSesionGoogle,
         cerrarSesion,
         recargarTasaHoy,
         actualizarTasaHoyLocal,

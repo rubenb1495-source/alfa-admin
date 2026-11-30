@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.base_datos import obtener_bd
 from app.configuracion import configuracion
-from app.esquemas import LoginEntrada, LoginSalida, UsuarioSalida
+from app.esquemas import GoogleLoginEntrada, LoginEntrada, LoginSalida, UsuarioSalida
 from app.modelos import Usuario
 from app.modelos_admin import AuditLog
 from app.seguridad import (
@@ -130,14 +130,145 @@ def iniciar_sesion(datos: LoginEntrada, bd: Session = Depends(obtener_bd)):
             },
         )
 
-    # Login exitoso: reiniciar contador de intentos fallidos
+    # Login exitoso: reiniciar contador de intentos fallidos y registrar último acceso
+    usuario.ultimo_acceso_en = _ahora_caracas()
     if usuario.intentos_fallidos:
         usuario.intentos_fallidos = 0
-        bd.commit()
+    bd.commit()
 
     token = crear_token_acceso(usuario)
     return LoginSalida(
         token=token,
+        access_token=token,
+        token_type="bearer",
+        debe_cambiar_clave=bool(getattr(usuario, "debe_cambiar_clave", False)),
+        usuario=_serializar_usuario_con_permisos(usuario),
+    )
+
+
+def verificar_id_token_google(credential: str, client_id: str) -> dict[str, object]:
+    """Verifica criptográficamente el id_token de Google Identity Services contra Google."""
+    try:
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token as google_id_token
+
+        return dict(
+            google_id_token.verify_oauth2_token(
+                credential,
+                google_requests.Request(),
+                client_id,
+            )
+        )
+    except ImportError:
+        import httpx
+
+        resp = httpx.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"id_token": credential},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            raise ValueError("Token de Google rechazado por tokeninfo.")
+        data = resp.json()
+        if (data.get("aud") or "").strip() != client_id:
+            raise ValueError("Audiencia de token de Google inválida.")
+        return dict(data)
+
+
+@enrutador.post("/google", response_model=LoginSalida)
+def iniciar_sesion_google(
+    datos: GoogleLoginEntrada,
+    bd: Session = Depends(obtener_bd),
+):
+    """Inicia sesión con Google Identity Services (OAuth 2.0) sin auto-registro abierto."""
+    client_id = configuracion.google_client_id_efectivo
+    if not client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El inicio de sesión con Google no está configurado en el servidor.",
+        )
+
+    try:
+        info = verificar_id_token_google(datos.credential.strip(), client_id)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token de Google inválido o expirado. Intenta nuevamente.",
+        )
+
+    email = str(info.get("email") or "").strip().lower()
+    email_verificado = info.get("email_verified") in (True, "true", "True", 1, "1")
+    google_sub = str(info.get("sub") or "").strip()
+
+    if not email or not email_verificado:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="La cuenta de Google no posee un correo electrónico verificado.",
+        )
+
+    usuario = (
+        bd.query(Usuario)
+        .options(joinedload(Usuario.sucursal))
+        .filter(func.lower(Usuario.correo) == email)
+        .first()
+    )
+
+    if usuario is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Este correo de Google no está registrado en Alfa Importaciones. Solicita acceso a Dirección o Administración.",
+        )
+
+    if not getattr(usuario, "tiene_acceso", True) or not usuario.activo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tu cuenta no tiene acceso habilitado al sistema o se encuentra inactiva. Contacta a Dirección o Administración.",
+        )
+
+    if getattr(usuario, "cuenta_bloqueada", False):
+        return JSONResponse(
+            status_code=status.HTTP_423_LOCKED,
+            content={
+                "detail": "Cuenta bloqueada. Contacta a Administración o Dirección.",
+                "cuenta_bloqueada": True,
+                "intentos_restantes": 0,
+            },
+        )
+
+    ahora = _ahora_caracas()
+    if google_sub and not getattr(usuario, "google_sub", None):
+        usuario.google_sub = google_sub
+    usuario.intentos_fallidos = 0
+    usuario.ultimo_acceso_en = ahora
+
+    bd.add(
+        AuditLog(
+            usuario_id=usuario.id,
+            usuario_nombre=usuario.nombre,
+            rol=usuario.rol,
+            modulo="SEGURIDAD",
+            accion="LOGIN_GOOGLE",
+            entidad_id=str(usuario.id),
+            datos_anteriores_json="{}",
+            datos_nuevos_json=json.dumps(
+                {
+                    "metodo": "GOOGLE",
+                    "correo": email,
+                    "google_sub_vinculado": bool(usuario.google_sub),
+                    "ultimo_acceso_en": ahora.isoformat(),
+                },
+                ensure_ascii=False,
+            ),
+        )
+    )
+    bd.commit()
+    bd.refresh(usuario)
+
+    token = crear_token_acceso(usuario)
+    return LoginSalida(
+        token=token,
+        access_token=token,
+        token_type="bearer",
         debe_cambiar_clave=bool(getattr(usuario, "debe_cambiar_clave", False)),
         usuario=_serializar_usuario_con_permisos(usuario),
     )

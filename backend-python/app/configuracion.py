@@ -48,6 +48,13 @@ class Configuracion(BaseSettings):
     # Zona horaria oficial de Venezuela (UTC-4)
     ZONA_HORARIA: str = "America/Caracas"
 
+    # Google Identity Services / OAuth 2.0
+    GOOGLE_CLIENT_ID: str = ""
+
+    @property
+    def google_client_id_efectivo(self) -> str:
+        return (self.GOOGLE_CLIENT_ID or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+
     @property
     def es_vercel_serverless(self) -> bool:
         return os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))

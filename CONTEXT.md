@@ -31,7 +31,8 @@
    - Rol `LIDER_VENTAS`, 2 Equipos de Venta con Metas (`Equipo 1`, `Equipo 2`), Reporte Excel de ventas/comisiones y Pantalla de Ventas en Vivo con Modo TV.
    - Captura obligatoria del `N° de Orden Cashea` en POS, conciliación rápida, edición auditada por `ADMIN`, PDF, Excel y Cierre Diario.
    - **Generación automática de SKU desde la descripción** (`app/utils/sku.py` + `frontend/src/servicios/sku.ts`) para componentes, repuestos y accesorios en Catálogo, Ingresos/Compras, Carga Masiva `.xlsx`/`.csv`, Tránsito y Plantillas de Apertura, con unicidad garantizada (`-02`, `-03`, etc.) y vista previa en tiempo real (`GET /api/inventario/componentes/sugerir-sku`).
+   - **Inicio de sesión "Continuar con Google" (OAuth 2.0 / GIS sin auto-registro):** `POST /api/auth/google` con verificación de `GOOGLE_CLIENT_ID`, columnas `usuarios.google_sub` y `usuarios.ultimo_acceso_en`, rechazo `403`/`423`/`401`, auditoría `LOGIN_GOOGLE` en `audit_logs` y botón en `/login` usando `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (oculto limpiamente si no está configurado).
 
 ## 4. Última Actualización
 - **Fecha:** 2026-11-29
-- **Último cambio:** Implementación completa de generación automática de SKU desde descripción y categoría (`app/utils/sku.py`, `GET /api/inventario/componentes/sugerir-sku`, autocompletado en vivo en Catálogo y Compras, carga masiva `.xlsx` con `sku` opcional y actualización de plantillas de recepción y apertura).
+- **Último cambio:** Implementación de **Iniciar sesión con Google** (`POST /api/auth/google`, `test_auth_google.py` y botón Google Identity Services en `/login`) manteniendo intacto el login tradicional y la estética clara de Alfa (`#003566`).

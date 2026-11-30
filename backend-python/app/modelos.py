@@ -97,6 +97,8 @@ class Usuario(Base):
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cuenta_bloqueada: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     fecha_bloqueo: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    ultimo_acceso_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fecha_ingreso: Mapped[date | None] = mapped_column(Date, nullable=True)
     cargo: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     salario_base_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)

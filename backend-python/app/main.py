@@ -192,6 +192,8 @@ def asegurar_columnas_compatibles() -> None:
             ("intentos_fallidos", "INTEGER NOT NULL DEFAULT 0"),
             ("cuenta_bloqueada", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("fecha_bloqueo", "TIMESTAMP NULL"),
+            ("google_sub", "VARCHAR(255) NULL"),
+            ("ultimo_acceso_en", "TIMESTAMP NULL"),
             ("fecha_ingreso", "DATE NULL"),
             ("cargo", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("salario_base_usd", "NUMERIC(12, 2) NOT NULL DEFAULT 0"),
