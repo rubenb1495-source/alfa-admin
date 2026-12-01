@@ -73,10 +73,8 @@ const ROLES_VENDEDORES = new Set([
   "ASESORA",
   "ENCARGADO_TIENDA",
   "LIDER",
+  "LIDER_VENTAS",
   "TECNICO",
-  "ADMINISTRACION",
-  "DIRECCION",
-  "OTRO",
 ]);
 
 function redondear2(valor: number): number {

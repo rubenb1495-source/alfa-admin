@@ -29,6 +29,8 @@ ROLES_CREAR_RECEPCION = (
     RolUsuario.ADMINISTRACION.value,
     RolUsuario.ENCARGADO_TIENDA.value,
     RolUsuario.LIDER.value,
+    RolUsuario.LIDER_VENTAS.value,
+    RolUsuario.ASESORA.value,
 )
 ROLES_VER_RECEPCION = (
     RolUsuario.DIRECCION.value,
@@ -36,6 +38,8 @@ ROLES_VER_RECEPCION = (
     RolUsuario.DIRECTOR.value,
     RolUsuario.ENCARGADO_TIENDA.value,
     RolUsuario.LIDER.value,
+    RolUsuario.LIDER_VENTAS.value,
+    RolUsuario.ASESORA.value,
     RolUsuario.TECNICO.value,
 )
 ESTADOS_TECNICO_PERMITIDOS = {

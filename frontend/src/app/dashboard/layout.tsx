@@ -277,6 +277,8 @@ export default function DisenoDashboard({
             esDirector ||
             usuario.rol === "ENCARGADO_TIENDA" ||
             usuario.rol === "LIDER" ||
+            usuario.rol === "LIDER_VENTAS" ||
+            usuario.rol === "ASESORA" ||
             usuario.rol === "TECNICO",
         },
         {
