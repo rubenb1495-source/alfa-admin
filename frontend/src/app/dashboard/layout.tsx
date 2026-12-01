@@ -107,7 +107,10 @@ export default function DisenoDashboard({
       (rutaActual.startsWith("/dashboard/direccion") && !esDir) ||
       (rutaActual.startsWith("/dashboard/administracion") && !esDir) ||
       (rutaActual.startsWith("/dashboard/contabilidad") && !esDir);
-    if (rutaRestringidaAdmin && !esAdm) {
+    const rutaRestringidaVentasVivo =
+      rutaActual.startsWith("/dashboard/ventas-en-vivo") &&
+      !(esAdm || esDir || usuario.rol === "LIDER_VENTAS");
+    if ((rutaRestringidaAdmin && !esAdm) || rutaRestringidaVentasVivo) {
       setAvisoPermiso("No tienes permisos para acceder a esta sección.");
       router.replace(esDir ? "/dashboard/direccion" : "/dashboard/ventas/nueva");
     }
