@@ -19,7 +19,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import jwt
-import requests
+import urllib.request
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -546,20 +546,25 @@ def _enviar_correo_magic_link(destino: str, enlace: str) -> None:
     )
 
     if resend_key:
-        requests.post(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {resend_key}",
-                "Content-Type": "application/json",
-            },
-            json={
+        cuerpo = json.dumps(
+            {
                 "from": remitente,
                 "to": [destino],
                 "subject": asunto,
                 "html": html,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=cuerpo,
+            headers={
+                "Authorization": f"Bearer {resend_key}",
+                "Content-Type": "application/json",
             },
-            timeout=10,
+            method="POST",
         )
+        with urllib.request.urlopen(req, timeout=10):
+            pass
         return
 
     smtp_host = (os.getenv("SMTP_HOST") or configuracion.SMTP_HOST or "").strip()
