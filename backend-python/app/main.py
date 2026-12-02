@@ -229,6 +229,10 @@ def asegurar_columnas_compatibles() -> None:
             ("bonos_fijos_usd", "NUMERIC(12, 2) NOT NULL DEFAULT 0"),
             ("tipo_contrato", "VARCHAR(40) NOT NULL DEFAULT ''"),
             ("cuenta_bancaria_pago", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("categoria_laboral", "VARCHAR(40) NOT NULL DEFAULT 'ASESOR'"),
+            ("esquema_comision", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("porcentaje_comision", "NUMERIC(6, 2) NOT NULL DEFAULT 0"),
+            ("notas_laborales", "TEXT NOT NULL DEFAULT ''"),
         ]
         for nombre_col, ddl_col in nuevas_usuarios:
             if nombre_col not in columnas_usr:
@@ -244,6 +248,17 @@ def asegurar_columnas_compatibles() -> None:
                 conexion.execute(
                     text("ALTER TABLE usuarios ALTER COLUMN clave_hash DROP NOT NULL")
                 )
+    if inspector.has_table("facturas_gastos_fiscales"):
+        columnas_fgf = {col["name"] for col in inspector.get_columns("facturas_gastos_fiscales")}
+        for nombre_col, ddl_col in (
+            ("subcategoria_servicio", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("referencia_pago", "VARCHAR(120) NOT NULL DEFAULT ''"),
+        ):
+            if nombre_col not in columnas_fgf:
+                with motor.begin() as conexion:
+                    conexion.execute(
+                        text(f"ALTER TABLE facturas_gastos_fiscales ADD COLUMN {nombre_col} {ddl_col}")
+                    )
     if inspector.has_table("pagos"):
         columnas_pagos = {col["name"] for col in inspector.get_columns("pagos")}
         nuevas_pagos = [

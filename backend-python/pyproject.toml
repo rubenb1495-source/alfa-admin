@@ -16,6 +16,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "reportlab>=4.2.0",
     "google-auth>=2.35.0",
+    "httpx>=0.28.0",
     "requests>=2.32.0",
     "webauthn>=2.5.0",
 ]

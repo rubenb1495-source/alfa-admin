@@ -122,6 +122,8 @@ interface GastoItem {
   fecha_emision: string;
   fecha_vencimiento: string | null;
   categoria: string;
+  subcategoria_servicio?: string;
+  referencia_pago?: string;
   es_deducible: boolean;
   monto_total_bs: number;
   monto_total_usd: number;
@@ -220,6 +222,17 @@ export default function PaginaAdministracionFinanzas() {
   const [retenciones, setRetenciones] = useState<RetencionItem[]>([]);
   const [obligaciones, setObligaciones] = useState<ObligacionItem[]>([]);
   const [gastos, setGastos] = useState<GastoItem[]>([]);
+  const [modalGastoAbierto, setModalGastoAbierto] = useState(false);
+  const [gastoRazon, setGastoRazon] = useState("");
+  const [gastoRif, setGastoRif] = useState("");
+  const [gastoNumFactura, setGastoNumFactura] = useState("");
+  const [gastoCategoria, setGastoCategoria] = useState("Servicios");
+  const [gastoSubServicio, setGastoSubServicio] = useState("Internet / Fibra");
+  const [gastoReferencia, setGastoReferencia] = useState("");
+  const [gastoBaseBs, setGastoBaseBs] = useState("");
+  const [gastoExentoBs, setGastoExentoBs] = useState("");
+  const [gastoObs, setGastoObs] = useState("");
+  const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [nominas, setNominas] = useState<NominaItem[]>([]);
   const [activos, setActivos] = useState<ActivoItem[]>([]);
   const [contratos, setContratos] = useState<ContratoItem[]>([]);
@@ -304,6 +317,47 @@ export default function PaginaAdministracionFinanzas() {
       await cargarTodo();
     } catch (err) {
       setError(err instanceof ErrorApi ? err.message : "Error al pagar obligación.");
+    }
+  };
+
+  const crearGastoRapido = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gastoRazon.trim()) {
+      setError("Indica la razón social o proveedor del gasto.");
+      return;
+    }
+    setGuardandoGasto(true);
+    setError(null);
+    try {
+      await solicitarApi("/api/admin/gastos", {
+        method: "POST",
+        body: JSON.stringify({
+          razon_social: gastoRazon.trim(),
+          rif_proveedor: gastoRif.trim(),
+          numero_factura: gastoNumFactura.trim(),
+          categoria: gastoCategoria,
+          subcategoria_servicio:
+            gastoCategoria === "Servicios" ? gastoSubServicio : "",
+          referencia_pago: gastoReferencia.trim(),
+          base_imponible_bs: Number(gastoBaseBs) || 0,
+          monto_exento_bs: Number(gastoExentoBs) || 0,
+          observaciones: gastoObs.trim(),
+        }),
+      });
+      setModalGastoAbierto(false);
+      setGastoRazon("");
+      setGastoRif("");
+      setGastoNumFactura("");
+      setGastoReferencia("");
+      setGastoBaseBs("");
+      setGastoExentoBs("");
+      setGastoObs("");
+      setExito("Gasto / servicio registrado correctamente.");
+      await cargarTodo();
+    } catch (err) {
+      setError(err instanceof ErrorApi ? err.message : "No se pudo registrar el gasto.");
+    } finally {
+      setGuardandoGasto(false);
     }
   };
 
@@ -695,6 +749,14 @@ export default function PaginaAdministracionFinanzas() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    onClick={() => setModalGastoAbierto(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#003566] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#001D3D] cursor-pointer"
+                  >
+                    <Receipt className="h-4 w-4" />
+                    Registrar Gasto / Servicio
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       void descargarPlantillaLogistica(
                         "FACTURAS_GASTOS_CXP",
@@ -742,7 +804,15 @@ export default function PaginaAdministracionFinanzas() {
                           <div className="font-bold text-slate-800">{g.razon_social}</div>
                           <div className="text-[11px] text-slate-500">{g.rif_proveedor} · {g.numero_factura || "Sin factura"}</div>
                         </td>
-                        <td className="px-4 py-2.5">{g.categoria}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-slate-800">{g.categoria}</div>
+                          {g.subcategoria_servicio && (
+                            <div className="text-[10px] font-bold text-[#003566]">{g.subcategoria_servicio}</div>
+                          )}
+                          {g.referencia_pago && (
+                            <div className="text-[10px] text-slate-500">Ref: {g.referencia_pago}</div>
+                          )}
+                        </td>
                         <td className="px-4 py-2.5 font-mono text-[11px]">{g.fecha_emision} / {g.fecha_vencimiento || "—"}</td>
                         <td className="px-4 py-2.5 text-right font-bold">{formatearUsd(g.monto_total_usd)}</td>
                         <td className="px-4 py-2.5 text-right font-bold text-red-700">{formatearUsd(g.saldo_pendiente_usd)}</td>
@@ -778,16 +848,8 @@ export default function PaginaAdministracionFinanzas() {
               <PanelNominaPagoRapido
                 instrumentos={instrumentos}
                 esAdmin={esAdmin}
-                onPagoRegistrado={cargarTodo}
+                onPagoRegistrado={() => void cargarTodo()}
               />
-
-              {esAdmin && (
-                <PanelNominaPagoRapido
-                  instrumentos={instrumentos}
-                  esAdmin={esAdmin}
-                  onPagoRegistrado={() => void cargarTodo()}
-                />
-              )}
               {esAdmin && (
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1056,6 +1118,167 @@ export default function PaginaAdministracionFinanzas() {
             </div>
           )}
         </>
+      )}
+
+      {modalGastoAbierto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#003566]/20 bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between bg-[#003566] px-5 py-3.5 text-white">
+              <h3 className="text-sm font-bold">Registrar Gasto / Servicio</h3>
+              <button
+                type="button"
+                onClick={() => setModalGastoAbierto(false)}
+                className="text-xs font-bold text-white/80 hover:text-white cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+            <form onSubmit={crearGastoRapido} className="space-y-3 p-5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-bold text-slate-700">Proveedor / Razón Social *</label>
+                  <input
+                    type="text"
+                    required
+                    value={gastoRazon}
+                    onChange={(e) => setGastoRazon(e.target.value)}
+                    placeholder="Ej. NetUno / Corpoelec / Condominio"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">RIF / Documento</label>
+                  <input
+                    type="text"
+                    value={gastoRif}
+                    onChange={(e) => setGastoRif(e.target.value)}
+                    placeholder="J-00000000-0"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">N° Factura / Recibo</label>
+                  <input
+                    type="text"
+                    value={gastoNumFactura}
+                    onChange={(e) => setGastoNumFactura(e.target.value)}
+                    placeholder="FAC-001"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">Categoría</label>
+                  <select
+                    value={gastoCategoria}
+                    onChange={(e) => setGastoCategoria(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  >
+                    <option value="Servicios">Servicios</option>
+                    <option value="Alquiler">Alquiler</option>
+                    <option value="Condominio">Condominio</option>
+                    <option value="Envios">Envíos / Delivery</option>
+                    <option value="Mantenimiento">Mantenimiento</option>
+                    <option value="Marketing">Marketing / Publicidad</option>
+                    <option value="Varios">Varios</option>
+                  </select>
+                </div>
+                {gastoCategoria === "Servicios" ? (
+                  <div>
+                    <label className="mb-1 block font-bold text-[#003566]">Sub-servicio</label>
+                    <select
+                      value={gastoSubServicio}
+                      onChange={(e) => setGastoSubServicio(e.target.value)}
+                      className="w-full rounded-lg border border-[#003566]/40 bg-[#EDF3FA]/50 px-3 py-2 font-semibold"
+                    >
+                      <option value="Internet / Fibra">Internet / Fibra</option>
+                      <option value="Electricidad">Electricidad</option>
+                      <option value="Agua">Agua</option>
+                      <option value="Telefonía">Telefonía</option>
+                      <option value="Condominio">Condominio</option>
+                      <option value="Aseo Urbano">Aseo Urbano</option>
+                      <option value="Hosting / Software">Hosting / Software</option>
+                      <option value="Otro Servicio">Otro Servicio</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1 block font-bold text-slate-700">Referencia de Pago</label>
+                    <input
+                      type="text"
+                      value={gastoReferencia}
+                      onChange={(e) => setGastoReferencia(e.target.value)}
+                      placeholder="N° Transferencia / PM / Zelle"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                )}
+                {gastoCategoria === "Servicios" && (
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-bold text-slate-700">Referencia de Pago</label>
+                    <input
+                      type="text"
+                      value={gastoReferencia}
+                      onChange={(e) => setGastoReferencia(e.target.value)}
+                      placeholder="N° Transferencia / Pago Móvil / Zelle"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">Base Imponible (Bs.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={gastoBaseBs}
+                    onChange={(e) => setGastoBaseBs(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">Monto Exento (Bs.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={gastoExentoBs}
+                    onChange={(e) => setGastoExentoBs(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-bold text-slate-700">Observaciones</label>
+                  <input
+                    type="text"
+                    value={gastoObs}
+                    onChange={(e) => setGastoObs(e.target.value)}
+                    placeholder="Detalle adicional..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setModalGastoAbierto(false)}
+                  className="rounded-lg border border-slate-300 px-3.5 py-2 font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoGasto}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#003566] px-4 py-2 font-bold text-white hover:bg-[#001D3D] disabled:opacity-60 cursor-pointer"
+                >
+                  {guardandoGasto && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Guardar Gasto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {modalMasivo && (

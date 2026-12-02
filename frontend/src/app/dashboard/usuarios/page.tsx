@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   Copy,
+  FileText,
   Globe,
   KeyRound,
   Lock,
@@ -16,11 +17,16 @@ import {
   Share2,
   ShieldAlert,
   UserCheck,
+  UserPlus,
   UserX,
   Users,
   X,
 } from "lucide-react";
 import BuscadorTabla from "@/componentes/BuscadorTabla";
+import ModalFichaEmpleado from "@/components/ModalFichaEmpleado";
+import ModalNuevoIngresoPersonal, {
+  type DatosInicialesPersonal,
+} from "@/components/ModalNuevoIngresoPersonal";
 import { usarSesion } from "@/contexto/SesionContexto";
 import { ErrorApi, esRolAdministrativo, solicitarApi } from "@/servicios/api";
 import type {
@@ -74,6 +80,9 @@ export default function PaginaPersonalYUsuarios() {
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modalIngresoAbierto, setModalIngresoAbierto] = useState(false);
+  const [datosIngresoEditar, setDatosIngresoEditar] = useState<DatosInicialesPersonal | null>(null);
+  const [fichaUsuarioId, setFichaUsuarioId] = useState<number | null>(null);
 
   // Modal compartir acceso / regenerar clave temporal
   const [credencialesCompartir, setCredencialesCompartir] = useState<{
@@ -406,14 +415,27 @@ export default function PaginaPersonalYUsuarios() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDatosIngresoEditar(null);
+              setModalIngresoAbierto(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            Nuevo Ingreso Integral
+          </button>
+          <button
+            type="button"
           onClick={abrirModalCrear}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Nuevo colaborador
         </button>
+        </div>
       </div>
 
       {error && (
@@ -604,6 +626,14 @@ export default function PaginaPersonalYUsuarios() {
                             {restableciendoId === u.id ? "..." : "Regenerar clave temporal"}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setFichaUsuarioId(u.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-[#EDF3FA] hover:bg-[#003566] hover:text-white text-[#003566] text-xs font-bold cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Ver Ficha
+                        </button>
                         <button
                           type="button"
                           onClick={() => abrirModalEditar(u)}
@@ -1101,6 +1131,27 @@ export default function PaginaPersonalYUsuarios() {
           </div>
         </div>
       )}
+
+      <ModalNuevoIngresoPersonal
+        abierto={modalIngresoAbierto}
+        alCerrar={() => {
+          setModalIngresoAbierto(false);
+          setDatosIngresoEditar(null);
+        }}
+        alGuardar={() => void cargarDatos()}
+        sucursales={sucursales.map((s) => ({ id: s.id, nombre: s.nombre }))}
+        datosIniciales={datosIngresoEditar}
+      />
+
+      <ModalFichaEmpleado
+        usuarioId={fichaUsuarioId}
+        alCerrar={() => setFichaUsuarioId(null)}
+        alEditar={(datos) => {
+          setFichaUsuarioId(null);
+          setDatosIngresoEditar(datos);
+          setModalIngresoAbierto(true);
+        }}
+      />
     </div>
   );
 }

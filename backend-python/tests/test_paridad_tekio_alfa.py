@@ -194,6 +194,7 @@ def test_paridad_tekio_prestamos_cierre_y_nomina_rapida(entorno):
         json={
             "usuario_id": emp_id,
             "tipo_pago": "QUINCENA",
+            "quincena": "2026-12-Q1",
             "descuento_deuda_usd": 60,
             "instrumento_id": inst1_id,
         },
@@ -210,6 +211,7 @@ def test_paridad_tekio_prestamos_cierre_y_nomina_rapida(entorno):
         json={
             "usuario_id": emp_id,
             "tipo_pago": "QUINCENA",
+            "quincena": "2026-12-Q2",
             "descuento_deuda_usd": 40,
             "instrumento_id": inst1_id,
         },

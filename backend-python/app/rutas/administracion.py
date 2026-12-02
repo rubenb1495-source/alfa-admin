@@ -183,6 +183,8 @@ class FacturaGastoCrearEntrada(BaseModel):
     fecha_emision: date | None = None
     fecha_vencimiento: date | None = None
     categoria: str = Field(default="Varios", max_length=80)
+    subcategoria_servicio: str = Field(default="", max_length=120)
+    referencia_pago: str = Field(default="", max_length=120)
     es_deducible: bool = True
     es_recurrente: bool = False
     base_imponible_bs: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
@@ -239,6 +241,8 @@ def listar_gastos(
             "fecha_emision": f.fecha_emision.isoformat(),
             "fecha_vencimiento": f.fecha_vencimiento.isoformat() if f.fecha_vencimiento else None,
             "categoria": f.categoria,
+            "subcategoria_servicio": f.subcategoria_servicio or "",
+            "referencia_pago": f.referencia_pago or "",
             "es_deducible": f.es_deducible,
             "es_recurrente": f.es_recurrente,
             "base_imponible_bs": _r2(f.base_imponible_bs),
@@ -278,6 +282,8 @@ def crear_factura_gasto(
         fecha_emision=fecha_em,
         fecha_vencimiento=datos.fecha_vencimiento,
         categoria=datos.categoria.strip(),
+        subcategoria_servicio=datos.subcategoria_servicio.strip(),
+        referencia_pago=datos.referencia_pago.strip(),
         es_deducible=datos.es_deducible,
         es_recurrente=datos.es_recurrente,
         base_imponible_bs=_q2(datos.base_imponible_bs),
@@ -307,6 +313,9 @@ def crear_factura_gasto(
     return {
         "id": gasto.id,
         "razon_social": gasto.razon_social,
+        "categoria": gasto.categoria,
+        "subcategoria_servicio": gasto.subcategoria_servicio,
+        "referencia_pago": gasto.referencia_pago,
         "monto_iva_bs": _r2(iva_bs),
         "monto_total_bs": _r2(total_bs),
         "monto_total_usd": _r2(total_usd),
@@ -341,12 +350,14 @@ def pagar_factura_gasto(
         instrumento_id=datos.instrumento_pago_id,
         monto_usd=datos.monto_usd,
         fecha_op=obtener_fecha_hoy(),
-        categoria=f"Gasto · {gasto.categoria}",
+        categoria=f"Gasto · {gasto.categoria}" + (f" ({gasto.subcategoria_servicio})" if gasto.subcategoria_servicio else ""),
         origen_tipo="FACTURA_GASTO",
         origen_id=gasto.id,
-        referencia=datos.referencia or gasto.numero_factura,
+        referencia=datos.referencia or gasto.referencia_pago or gasto.numero_factura,
         nota=datos.nota or f"Pago a {gasto.razon_social} ({gasto.numero_factura})",
     )
+    if datos.referencia.strip():
+        gasto.referencia_pago = datos.referencia.strip()
     gasto.monto_pagado_usd = _q2(gasto.monto_pagado_usd + datos.monto_usd)
     gasto.estado = "PAGADA" if gasto.monto_pagado_usd >= gasto.monto_total_usd - Decimal("0.01") else "PARCIAL"
 
@@ -1136,7 +1147,208 @@ class NominaPagoRapidoEntrada(BaseModel):
     instrumento_id: int
     referencia_pago: str = Field(default="", max_length=120)
     fecha_pago: date | None = None
+    quincena: str | None = Field(default=None, max_length=12)  # Ej: 2026-12-Q1 o 2026-12-Q2
+    permitir_excedente: bool = False
     notas: str = Field(default="", max_length=500)
+
+
+def _parsear_quincena(quincena: str | None, fecha_ref: date) -> tuple[str, date, date, str]:
+    """Devuelve (codigo_quincena, fecha_inicio, fecha_fin, etiqueta_legible)."""
+    raw = (quincena or "").strip().upper()
+    if raw:
+        partes = raw.split("-")
+        if len(partes) == 3 and partes[2] in ("Q1", "Q2"):
+            try:
+                anio = int(partes[0])
+                mes = int(partes[1])
+                ultimo = calendar.monthrange(anio, mes)[1]
+                if partes[2] == "Q1":
+                    return f"{anio:04d}-{mes:02d}-Q1", date(anio, mes, 1), date(anio, mes, 15), f"1ra Quincena {mes:02d}/{anio:04d} (01 al 15)"
+                return f"{anio:04d}-{mes:02d}-Q2", date(anio, mes, 16), date(anio, mes, ultimo), f"2da Quincena {mes:02d}/{anio:04d} (16 al {ultimo})"
+            except ValueError:
+                pass
+    ultimo = calendar.monthrange(fecha_ref.year, fecha_ref.month)[1]
+    if fecha_ref.day <= 15:
+        return (
+            f"{fecha_ref.year:04d}-{fecha_ref.month:02d}-Q1",
+            fecha_ref.replace(day=1),
+            fecha_ref.replace(day=15),
+            f"1ra Quincena {fecha_ref.month:02d}/{fecha_ref.year:04d} (01 al 15)",
+        )
+    return (
+        f"{fecha_ref.year:04d}-{fecha_ref.month:02d}-Q2",
+        fecha_ref.replace(day=16),
+        fecha_ref.replace(day=ultimo),
+        f"2da Quincena {fecha_ref.month:02d}/{fecha_ref.year:04d} (16 al {ultimo})",
+    )
+
+
+def _calcular_estado_quincena_empleado(
+    bd: Session,
+    emp: Usuario,
+    quincena: str | None = None,
+    fecha_ref: date | None = None,
+) -> dict[str, Any]:
+    ref = fecha_ref or obtener_fecha_hoy()
+    cod_q, f_ini, f_fin, etiqueta_q = _parsear_quincena(quincena, ref)
+
+    sal = Decimal(emp.salario_base_usd or 0)
+    alim = Decimal(emp.bono_alimentacion_usd or 0)
+    fijos = Decimal(emp.bonos_fijos_usd or 0)
+    quincena_base = _q2((sal + alim + fijos) / Decimal("2"))
+
+    detalles_q = (
+        bd.query(NominaDetalle)
+        .join(Nomina, Nomina.id == NominaDetalle.nomina_id)
+        .options(joinedload(NominaDetalle.nomina))
+        .filter(
+            NominaDetalle.personal_id == emp.id,
+            Nomina.estado == "PAGADA",
+            Nomina.fecha_inicio == f_ini,
+            Nomina.fecha_fin == f_fin,
+        )
+        .order_by(NominaDetalle.id.desc())
+        .all()
+    )
+    pagado_q = _q2(
+        sum(
+            (Decimal(d.salario_periodo_usd or 0) + Decimal(d.cestaticket_usd or 0) + Decimal(d.bonos_extras_usd or 0) for d in detalles_q),
+            Decimal("0"),
+        )
+    )
+
+    adelantos_q = (
+        bd.query(PrestamoPersonal)
+        .filter(
+            PrestamoPersonal.usuario_id == emp.id,
+            PrestamoPersonal.tipo == "ADELANTO",
+            PrestamoPersonal.fecha >= f_ini,
+            PrestamoPersonal.fecha <= f_fin,
+        )
+        .all()
+    )
+    total_adelantos_q = _q2(sum((Decimal(a.monto_original_usd or 0) for a in adelantos_q), Decimal("0")))
+
+    deudas_activas = (
+        bd.query(PrestamoPersonal)
+        .filter(
+            PrestamoPersonal.usuario_id == emp.id,
+            PrestamoPersonal.estado == "PENDIENTE",
+            PrestamoPersonal.saldo_pendiente_usd > Decimal("0"),
+        )
+        .order_by(PrestamoPersonal.id.asc())
+        .all()
+    )
+    saldo_deudas = _q2(sum((Decimal(d.saldo_pendiente_usd or 0) for d in deudas_activas), Decimal("0")))
+
+    disponible = _q2(max(Decimal("0"), quincena_base - pagado_q))
+    quincena_pagada = (
+        (quincena_base > Decimal("0") and pagado_q >= quincena_base - Decimal("0.01"))
+        or (quincena_base == Decimal("0") and len(detalles_q) > 0)
+    )
+
+    return {
+        "usuario_id": emp.id,
+        "nombre": emp.nombre,
+        "quincena_codigo": cod_q,
+        "etiqueta_quincena": etiqueta_q,
+        "fecha_inicio": f_ini.isoformat(),
+        "fecha_fin": f_fin.isoformat(),
+        "quincena_base_usd": _r2(quincena_base),
+        "pagado_quincena_usd": _r2(pagado_q),
+        "adelantos_quincena_usd": _r2(total_adelantos_q),
+        "disponible_quincena_usd": _r2(disponible),
+        "saldo_deudas_pendientes_usd": _r2(saldo_deudas),
+        "quincena_pagada": quincena_pagada,
+        "bloqueado_doble_pago": quincena_pagada,
+        "pagos_quincena": [
+            {
+                "nomina_id": d.nomina_id,
+                "detalle_id": d.id,
+                "codigo": d.nomina.codigo if d.nomina else "",
+                "bruto_usd": _r2(Decimal(d.salario_periodo_usd or 0) + Decimal(d.cestaticket_usd or 0) + Decimal(d.bonos_extras_usd or 0)),
+                "deducciones_usd": _r2(Decimal(d.otras_deducciones_usd or 0)),
+                "neto_pagar_usd": _r2(d.neto_pagar_usd),
+                "referencia_pago": d.nomina.referencia_pago if d.nomina else "",
+                "comprobante_pdf_url": f"/api/admin/nominas/{d.nomina_id}/recibo/{d.id}/pdf",
+            }
+            for d in detalles_q
+        ],
+    }
+
+
+@enrutador.get("/nominas/estado-quincena")
+def obtener_estado_quincena_empleado(
+    usuario_id: int = Query(..., gt=0),
+    quincena: str | None = Query(default=None),
+    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    emp = bd.query(Usuario).filter(Usuario.id == usuario_id).first()
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Colaborador no encontrado.")
+    return _calcular_estado_quincena_empleado(bd, emp, quincena=quincena)
+
+
+@enrutador.get("/nominas/deudas-empleados")
+def listar_deudas_y_adelantos_empleados(
+    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    deudas = (
+        bd.query(PrestamoPersonal)
+        .options(joinedload(PrestamoPersonal.usuario).joinedload(Usuario.sucursal))
+        .filter(
+            PrestamoPersonal.estado == "PENDIENTE",
+            PrestamoPersonal.saldo_pendiente_usd > Decimal("0"),
+        )
+        .order_by(PrestamoPersonal.fecha.desc(), PrestamoPersonal.id.desc())
+        .all()
+    )
+    por_emp: dict[int, dict[str, Any]] = {}
+    total_prestamos = Decimal("0")
+    total_adelantos = Decimal("0")
+    for d in deudas:
+        u = d.usuario
+        uid = d.usuario_id
+        saldo = Decimal(d.saldo_pendiente_usd or 0)
+        if d.tipo == "ADELANTO":
+            total_adelantos += saldo
+        else:
+            total_prestamos += saldo
+        if uid not in por_emp:
+            por_emp[uid] = {
+                "usuario_id": uid,
+                "nombre": u.nombre if u else f"Usuario #{uid}",
+                "cedula": (u.cedula or "") if u else "",
+                "cargo": (u.cargo or u.rol) if u else "",
+                "sucursal": u.sucursal.nombre if (u and u.sucursal) else "General",
+                "saldo_total_usd": Decimal("0"),
+                "items": [],
+            }
+        por_emp[uid]["saldo_total_usd"] += saldo
+        por_emp[uid]["items"].append(
+            {
+                "id": d.id,
+                "tipo": d.tipo,
+                "fecha": d.fecha.isoformat(),
+                "monto_original_usd": _r2(d.monto_original_usd),
+                "saldo_pendiente_usd": _r2(saldo),
+                "referencia": d.referencia or "",
+                "nota": d.nota or "",
+            }
+        )
+    empleados_out = [
+        {**v, "saldo_total_usd": _r2(v["saldo_total_usd"])}
+        for v in sorted(por_emp.values(), key=lambda x: x["saldo_total_usd"], reverse=True)
+    ]
+    return {
+        "total_prestamos_usd": _r2(total_prestamos),
+        "total_adelantos_usd": _r2(total_adelantos),
+        "total_deudas_usd": _r2(total_prestamos + total_adelantos),
+        "cantidad_empleados": len(empleados_out),
+        "empleados": empleados_out,
+    }
 
 
 @enrutador.get("/nominas/personal-rapido")
@@ -1284,6 +1496,20 @@ def registrar_pago_rapido_nomina(
 
     neto_desembolsar = _q2(monto_bruto - descuento_usd)
     fecha_op = datos.fecha_pago or obtener_fecha_hoy()
+    cod_q, f_ini_q, f_fin_q, etiqueta_q = _parsear_quincena(datos.quincena, fecha_op)
+
+    if datos.tipo_pago == "QUINCENA" and not datos.permitir_excedente:
+        estado_q = _calcular_estado_quincena_empleado(bd, emp, quincena=cod_q, fecha_ref=fecha_op)
+        if estado_q["bloqueado_doble_pago"]:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"{emp.nombre} ya tiene la quincena {cod_q} pagada "
+                    f"(${estado_q['pagado_quincena_usd']:.2f} de ${estado_q['quincena_base_usd']:.2f}). "
+                    "Para evitar doble pago, marca 'Permitir excedente' si deseas registrar un complemento."
+                ),
+            )
+
     tasa_row = (
         bd.query(TasaDiaria)
         .filter(TasaDiaria.fecha <= fecha_op)
@@ -1347,13 +1573,8 @@ def registrar_pago_rapido_nomina(
                 restante = _q2(restante - aplicar)
             nuevo_saldo_deuda = _q2(sum((Decimal(d.saldo_pendiente_usd or 0) for d in deudas_emp), Decimal("0")))
 
-        if fecha_op.day <= 15:
-            f_ini = fecha_op.replace(day=1)
-            f_fin = fecha_op.replace(day=15)
-        else:
-            ultimo = calendar.monthrange(fecha_op.year, fecha_op.month)[1]
-            f_ini = fecha_op.replace(day=16)
-            f_fin = fecha_op.replace(day=ultimo)
+        f_ini = f_ini_q
+        f_fin = f_fin_q
 
         codigo_nom = generar_correlativo(bd, Nomina, Nomina.codigo, "NOM")
         nom = Nomina(
@@ -1369,7 +1590,7 @@ def registrar_pago_rapido_nomina(
             instrumento_pago_id=inst.id,
             pago_id=pago_id,
             referencia_pago=ref,
-            observaciones=f"Pago rápido quincenal · {emp.nombre}" + (f" · {datos.notas.strip()}" if datos.notas.strip() else ""),
+            observaciones=f"Pago rápido {cod_q} · {emp.nombre}" + (f" · {datos.notas.strip()}" if datos.notas.strip() else ""),
             creado_por_id=usuario_actual.id,
         )
         bd.add(nom)
@@ -1455,6 +1676,8 @@ def registrar_pago_rapido_nomina(
     return {
         "mensaje": f"{etiqueta} registrado para {emp.nombre}.",
         "tipo_pago": datos.tipo_pago,
+        "quincena_codigo": cod_q,
+        "etiqueta_quincena": etiqueta_q,
         "monto_bruto_usd": _r2(monto_bruto),
         "descuento_deuda_usd": _r2(descuento_usd),
         "neto_desembolsado_usd": _r2(neto_desembolsar),
@@ -1463,6 +1686,11 @@ def registrar_pago_rapido_nomina(
         "nomina_id": nomina_id,
         "detalle_id": detalle_id,
         "prestamo_personal_id": prestamo_personal_id,
+        "comprobante_pdf_url": (
+            f"/api/admin/nominas/{nomina_id}/recibo/{detalle_id}/pdf"
+            if nomina_id and detalle_id
+            else None
+        ),
     }
 
 
@@ -1475,35 +1703,376 @@ def descargar_recibo_nomina_pdf(
 ) -> Response:
     det = (
         bd.query(NominaDetalle)
-        .options(joinedload(NominaDetalle.nomina))
+        .options(
+            joinedload(NominaDetalle.nomina).joinedload(Nomina.instrumento_pago),
+            joinedload(NominaDetalle.personal).joinedload(Usuario.sucursal),
+        )
         .filter(NominaDetalle.id == detalle_id, NominaDetalle.nomina_id == nomina_id)
         .first()
     )
     if det is None:
         raise HTTPException(status_code=404, detail="Recibo de nómina no encontrado.")
 
+    emp = det.personal
+    nom = det.nomina
+    cedula_emp = (emp.cedula or "S/C") if emp else "S/C"
+    sede_emp = emp.sucursal.nombre if (emp and emp.sucursal) else "General"
+    metodo_pago = nom.instrumento_pago.nombre if (nom and nom.instrumento_pago) else "Tesorería"
+    ref_pago = (nom.referencia_pago or "—") if nom else "—"
+    tasa_bcv = float(nom.tasa_bcv_aplicada or 1) if nom else 1.0
+
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     y = dibujar_encabezado_y_marca_agua_alfa(
         c,
-        "RECIBO DE PAGO DE NÓMINA",
-        f"Nómina: {det.nomina.codigo}  |  Periodo: {det.nomina.fecha_inicio} al {det.nomina.fecha_fin}",
+        "COMPROBANTE DE PAGO DE NÓMINA",
+        f"Nómina: {nom.codigo}  |  Periodo: {nom.fecha_inicio} al {nom.fecha_fin}  |  Estado: {nom.estado}",
     )
-    c.setFont("Helvetica", 10)
-    c.drawString(45, y, f"Trabajador: {det.nombre_trabajador}  |  Cargo: {det.cargo}")
-    c.drawString(45, y - 20, f"Salario periodo: ${float(det.salario_periodo_usd):,.2f}   |   Cestaticket: ${float(det.cestaticket_usd):,.2f}   |   Bonos: ${float(det.bonos_extras_usd):,.2f}")
-    c.drawString(45, y - 40, f"Deducciones LOTTT -> IVSS (4%): -${float(det.ivss_usd):,.2f} | RPE (0.5%): -${float(det.rpe_usd):,.2f} | FAOV (1%): -${float(det.faov_usd):,.2f} | Otras: -${float(det.otras_deducciones_usd):,.2f}")
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(45, y, "DATOS DEL TRABAJADOR Y PAGO")
+    y -= 18
+    c.setFont("Helvetica", 9.5)
+    c.drawString(45, y, f"Trabajador: {det.nombre_trabajador}   |   Cédula: {cedula_emp}")
+    y -= 16
+    c.drawString(45, y, f"Cargo: {det.cargo or '—'}   |   Sede / Tienda: {sede_emp}")
+    y -= 16
+    c.drawString(45, y, f"Instrumento de Pago: {metodo_pago}   |   Referencia: {ref_pago}   |   Tasa BCV: Bs. {tasa_bcv:,.2f}")
+    y -= 26
+
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(45, y, "DETALLE DE ASIGNACIONES Y DEDUCCIONES")
+    y -= 18
+    c.setFont("Helvetica", 9.5)
+    c.drawString(45, y, f"Salario / Quincena periodo: ${float(det.salario_periodo_usd):,.2f}   |   Cestaticket: ${float(det.cestaticket_usd):,.2f}   |   Bonos: ${float(det.bonos_extras_usd):,.2f}")
+    y -= 18
+    c.drawString(45, y, f"Deducciones LOTTT -> IVSS: -${float(det.ivss_usd):,.2f} | RPE: -${float(det.rpe_usd):,.2f} | FAOV: -${float(det.faov_usd):,.2f} | Préstamos / Otras: -${float(det.otras_deducciones_usd):,.2f}")
+    if det.observacion:
+        y -= 18
+        c.drawString(45, y, f"Observación: {det.observacion[:95]}")
+    y -= 30
+
     c.setFont("Helvetica-Bold", 12)
-    c.drawString(45, y - 70, f"NETO A PAGAR: ${float(det.neto_pagar_usd):,.2f} USD  (Bs. {float(det.neto_pagar_bs):,.2f})")
+    c.drawString(45, y, f"NETO PAGADO: ${float(det.neto_pagar_usd):,.2f} USD   (Bs. {float(det.neto_pagar_bs):,.2f})")
+    y -= 70
+
     c.setFont("Helvetica", 9)
-    c.drawString(45, y - 135, "Firma del Trabajador: ___________________________   C.I.: _______________")
+    c.line(45, y, 250, y)
+    c.line(330, y, 540, y)
+    c.drawString(45, y - 14, f"Recibí conforme: {det.nombre_trabajador}")
+    c.drawString(45, y - 26, f"C.I.: {cedula_emp}")
+    c.drawString(330, y - 14, "Autorizado por Administración / Dirección")
+    c.drawString(330, y - 26, "Alfa Importaciones")
+
     c.showPage()
     c.save()
     return Response(
         content=buf.getvalue(),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="recibo_{det.nomina.codigo}_{det.id}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="recibo_{nom.codigo}_{det.id}.pdf"'},
     )
+
+
+# ---------------- 3B. Registro Unificado de Nuevo Ingreso y Ficha Integral ----------------
+
+
+class NuevoIngresoPersonalEntrada(BaseModel):
+    usuario_id: int | None = None
+    nombre: str = Field(min_length=2, max_length=150)
+    cedula: str = Field(default="", max_length=40)
+    telefono: str = Field(default="", max_length=40)
+    correo: str = Field(default="", max_length=160)
+    usuario: str = Field(default="", max_length=120)
+    clave_temporal: str = Field(default="", max_length=120)
+    tiene_acceso: bool = True
+    rol: str = Field(default="ASESORA", max_length=40)
+    modalidad: str = Field(default="PRESENCIAL", max_length=20)
+    sucursal_id: int | None = None
+    cargo: str = Field(default="", max_length=120)
+    categoria_laboral: str = Field(default="ASESOR", max_length=40)
+    fecha_ingreso: date | None = None
+    salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    bonos_fijos_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    tipo_contrato: str = Field(default="TIEMPO_INDETERMINADO", max_length=40)
+    cuenta_bancaria_pago: str = Field(default="", max_length=120)
+    esquema_comision: str = Field(default="", max_length=120)
+    porcentaje_comision: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    notas_laborales: str = Field(default="", max_length=1000)
+
+    @field_validator("fecha_ingreso", "porcentaje_comision", mode="before")
+    @classmethod
+    def _vacio_a_none(cls, v: Any) -> Any:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+
+def _esquema_comision_por_defecto(rol: str) -> tuple[str, Decimal]:
+    r = (rol or "").upper()
+    if r == "TECNICO":
+        return "50% Mano de Obra Servicio Técnico", Decimal("50.00")
+    if r in ("ASESORA", "LIDER_VENTAS"):
+        return "Comisión por Ventas de Equipos/Accesorios", Decimal("3.00")
+    if r in ("ENCARGADO_TIENDA", "LIDER"):
+        return "Bono por Meta de Tienda", Decimal("1.00")
+    return "Sin esquema variable (Salario Fijo)", Decimal("0.00")
+
+
+@enrutador.post("/nominas/nuevo-ingreso", status_code=status.HTTP_201_CREATED)
+def registrar_nuevo_ingreso_unificado(
+    datos: NuevoIngresoPersonalEntrada,
+    usuario_actual: Usuario = Depends(requerir_admin),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """
+    Registro unificado de nuevo ingreso: crea (o actualiza/vincula) en un solo paso
+    el perfil de sistema (opcional) y la ficha laboral/nómina/comisiones del colaborador.
+    """
+    from app.seguridad import generar_hash_clave
+
+    rol_norm = datos.rol.strip().upper()
+    correo_norm = datos.correo.strip().lower() or None
+    usuario_norm = datos.usuario.strip() or None
+
+    if datos.tiene_acceso and not usuario_norm and not correo_norm:
+        usuario_norm = " ".join(datos.nombre.strip().split())
+
+    esquema_def, pct_def = _esquema_comision_por_defecto(rol_norm)
+    esquema_final = datos.esquema_comision.strip() or esquema_def
+    pct_final = _q2(datos.porcentaje_comision) if datos.porcentaje_comision is not None else pct_def
+
+    if datos.usuario_id:
+        u = bd.query(Usuario).filter(Usuario.id == datos.usuario_id).first()
+        if u is None:
+            raise HTTPException(status_code=404, detail="Colaborador no encontrado para actualizar.")
+        accion_aud = "ACTUALIZAR_INGRESO"
+    else:
+        if correo_norm:
+            dup_c = bd.query(Usuario).filter(func.lower(Usuario.correo) == correo_norm).first()
+            if dup_c:
+                raise HTTPException(status_code=409, detail=f"Ya existe un colaborador con el correo {correo_norm}.")
+        if usuario_norm:
+            dup_u = bd.query(Usuario).filter(func.lower(Usuario.usuario) == usuario_norm.lower()).first()
+            if dup_u:
+                raise HTTPException(status_code=409, detail=f"Ya existe un colaborador con el usuario '{usuario_norm}'.")
+        if datos.tiene_acceso and len(datos.clave_temporal.strip()) < 6:
+            raise HTTPException(
+                status_code=400,
+                detail="Para personal con acceso al sistema debes indicar una clave temporal de al menos 6 caracteres.",
+            )
+        u = Usuario(
+            nombre=datos.nombre.strip(),
+            rol=rol_norm,
+            activo=True,
+        )
+        bd.add(u)
+        accion_aud = "NUEVO_INGRESO"
+
+    u.nombre = datos.nombre.strip()
+    u.cedula = datos.cedula.strip().upper()
+    u.telefono = datos.telefono.strip()
+    u.correo = correo_norm
+    u.usuario = usuario_norm if datos.tiene_acceso else u.usuario
+    u.tiene_acceso = datos.tiene_acceso
+    u.rol = rol_norm
+    u.modalidad = datos.modalidad.strip().upper() or "PRESENCIAL"
+    u.sucursal_id = datos.sucursal_id
+    u.cargo = datos.cargo.strip() or rol_norm
+    u.categoria_laboral = datos.categoria_laboral.strip().upper() or "ASESOR"
+    u.fecha_ingreso = datos.fecha_ingreso or u.fecha_ingreso or obtener_fecha_hoy()
+    u.salario_base_usd = _q2(datos.salario_base_usd)
+    u.bono_alimentacion_usd = _q2(datos.bono_alimentacion_usd)
+    u.bonos_fijos_usd = _q2(datos.bonos_fijos_usd)
+    u.tipo_contrato = datos.tipo_contrato.strip().upper() or "TIEMPO_INDETERMINADO"
+    u.cuenta_bancaria_pago = datos.cuenta_bancaria_pago.strip()
+    u.esquema_comision = esquema_final
+    u.porcentaje_comision = pct_final
+    u.meta_mensual_usd = _q2(datos.meta_mensual_usd)
+    u.notas_laborales = datos.notas_laborales.strip()
+    u.activo = True
+
+    if datos.tiene_acceso and datos.clave_temporal.strip():
+        u.clave_hash = generar_hash_clave(datos.clave_temporal.strip())
+        u.debe_cambiar_clave = True
+    elif not datos.tiene_acceso and not u.clave_hash:
+        u.clave_hash = None
+
+    bd.flush()
+    registrar_auditoria(
+        bd,
+        usuario_actual,
+        "PERSONAL_NOMINA",
+        accion_aud,
+        u.id,
+        datos_nuevos={
+            "nombre": u.nombre,
+            "rol": u.rol,
+            "cargo": u.cargo,
+            "tiene_acceso": u.tiene_acceso,
+            "salario_base_usd": float(u.salario_base_usd),
+        },
+    )
+    bd.commit()
+    bd.refresh(u)
+    return {
+        "mensaje": f"Ficha de {u.nombre} guardada correctamente.",
+        "usuario_id": u.id,
+        "nombre": u.nombre,
+        "cedula": u.cedula,
+        "rol": u.rol,
+        "cargo": u.cargo,
+        "tiene_acceso": u.tiene_acceso,
+        "salario_base_usd": _r2(u.salario_base_usd),
+        "esquema_comision": u.esquema_comision,
+        "porcentaje_comision": float(u.porcentaje_comision),
+    }
+
+
+@enrutador.get("/nominas/ficha-empleado/{usuario_id}")
+def obtener_ficha_integral_empleado(
+    usuario_id: int,
+    quincena: str | None = Query(default=None),
+    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Devuelve la Ficha Integral 360° del colaborador (RRHH, quincena, deudas, pagos PDF y comisiones)."""
+    emp = (
+        bd.query(Usuario)
+        .options(joinedload(Usuario.sucursal))
+        .filter(Usuario.id == usuario_id)
+        .first()
+    )
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Colaborador no encontrado.")
+
+    estado_q = _calcular_estado_quincena_empleado(bd, emp, quincena=quincena)
+
+    # Historial de pagos de nómina
+    detalles_hist = (
+        bd.query(NominaDetalle)
+        .join(Nomina, Nomina.id == NominaDetalle.nomina_id)
+        .options(joinedload(NominaDetalle.nomina).joinedload(Nomina.instrumento_pago))
+        .filter(NominaDetalle.personal_id == emp.id)
+        .order_by(Nomina.fecha_inicio.desc(), NominaDetalle.id.desc())
+        .limit(24)
+        .all()
+    )
+    historial_nomina = [
+        {
+            "nomina_id": d.nomina_id,
+            "detalle_id": d.id,
+            "codigo": d.nomina.codigo if d.nomina else "",
+            "tipo_periodo": d.nomina.tipo_periodo if d.nomina else "QUINCENAL",
+            "fecha_inicio": d.nomina.fecha_inicio.isoformat() if d.nomina else "",
+            "fecha_fin": d.nomina.fecha_fin.isoformat() if d.nomina else "",
+            "estado": d.nomina.estado if d.nomina else "",
+            "bruto_usd": _r2(Decimal(d.salario_periodo_usd or 0) + Decimal(d.cestaticket_usd or 0) + Decimal(d.bonos_extras_usd or 0)),
+            "deducciones_usd": _r2(Decimal(d.ivss_usd or 0) + Decimal(d.rpe_usd or 0) + Decimal(d.faov_usd or 0) + Decimal(d.otras_deducciones_usd or 0)),
+            "neto_pagar_usd": _r2(d.neto_pagar_usd),
+            "neto_pagar_bs": _r2(d.neto_pagar_bs),
+            "instrumento": d.nomina.instrumento_pago.nombre if (d.nomina and d.nomina.instrumento_pago) else "—",
+            "referencia_pago": d.nomina.referencia_pago if d.nomina else "",
+            "comprobante_pdf_url": f"/api/admin/nominas/{d.nomina_id}/recibo/{d.id}/pdf",
+        }
+        for d in detalles_hist
+    ]
+
+    # Préstamos y adelantos (activos + historial)
+    prestamos_todos = (
+        bd.query(PrestamoPersonal)
+        .filter(PrestamoPersonal.usuario_id == emp.id)
+        .order_by(PrestamoPersonal.fecha.desc(), PrestamoPersonal.id.desc())
+        .limit(30)
+        .all()
+    )
+    deudas_out = [
+        {
+            "id": p.id,
+            "tipo": p.tipo,
+            "fecha": p.fecha.isoformat(),
+            "monto_original_usd": _r2(p.monto_original_usd),
+            "saldo_pendiente_usd": _r2(p.saldo_pendiente_usd),
+            "estado": p.estado,
+            "referencia": p.referencia or "",
+            "nota": p.nota or "",
+        }
+        for p in prestamos_todos
+    ]
+
+    # Resumen de comisiones liquidadas / pendientes
+    liqs = (
+        bd.query(LiquidacionComision)
+        .filter(LiquidacionComision.personal_id == emp.id)
+        .order_by(LiquidacionComision.id.desc())
+        .limit(12)
+        .all()
+    )
+    total_comisiones_pagadas = _q2(
+        sum((Decimal(l.monto_total_usd or 0) for l in liqs if getattr(l, "estado", EstadoLiquidacionComision.PAGADA.value) == EstadoLiquidacionComision.PAGADA.value), Decimal("0"))
+    )
+    ventas_mes = (
+        bd.query(func.count(Venta.id), func.coalesce(func.sum(Venta.total_promo_usd), 0))
+        .filter(
+            Venta.asesor_id == emp.id,
+            Venta.estado != EstadoVenta.ANULADA.value,
+        )
+        .first()
+    )
+
+    sal = Decimal(emp.salario_base_usd or 0)
+    alim = Decimal(emp.bono_alimentacion_usd or 0)
+    fijos = Decimal(emp.bonos_fijos_usd or 0)
+    total_mensual = _q2(sal + alim + fijos)
+
+    return {
+        "colaborador": {
+            "usuario_id": emp.id,
+            "nombre": emp.nombre,
+            "cedula": emp.cedula or "",
+            "telefono": emp.telefono or "",
+            "correo": emp.correo or "",
+            "usuario": emp.usuario or "",
+            "tiene_acceso": bool(emp.tiene_acceso),
+            "activo": bool(emp.activo),
+            "rol": emp.rol,
+            "modalidad": emp.modalidad or "PRESENCIAL",
+            "sucursal_id": emp.sucursal_id,
+            "sucursal": emp.sucursal.nombre if emp.sucursal else "General",
+            "cargo": emp.cargo or emp.rol,
+            "categoria_laboral": emp.categoria_laboral or "ASESOR",
+            "fecha_ingreso": emp.fecha_ingreso.isoformat() if emp.fecha_ingreso else None,
+            "tipo_contrato": emp.tipo_contrato or "TIEMPO_INDETERMINADO",
+            "cuenta_bancaria_pago": emp.cuenta_bancaria_pago or "",
+            "salario_base_usd": _r2(sal),
+            "bono_alimentacion_usd": _r2(alim),
+            "bonos_fijos_usd": _r2(fijos),
+            "total_mensual_usd": _r2(total_mensual),
+            "quincena_base_usd": _r2(total_mensual / Decimal("2")),
+            "esquema_comision": emp.esquema_comision or _esquema_comision_por_defecto(emp.rol)[0],
+            "porcentaje_comision": float(emp.porcentaje_comision or 0),
+            "meta_mensual_usd": _r2(Decimal(emp.meta_mensual_usd or 0)),
+            "notas_laborales": emp.notas_laborales or "",
+        },
+        "estado_quincena": estado_q,
+        "deudas_y_prestamos": deudas_out,
+        "historial_nomina": historial_nomina,
+        "comisiones": {
+            "total_liquidado_usd": _r2(total_comisiones_pagadas),
+            "cantidad_ventas_completadas": int(ventas_mes[0] or 0) if ventas_mes else 0,
+            "volumen_ventas_usd": _r2(Decimal(ventas_mes[1] or 0)) if ventas_mes else 0.0,
+            "liquidaciones_recientes": [
+                {
+                    "id": l.id,
+                    "codigo": l.codigo,
+                    "periodo": f"{l.fecha_inicio} al {l.fecha_fin}",
+                    "total_comision_usd": _r2(l.monto_total_usd),
+                    "estado": getattr(l, "estado", "PAGADA"),
+                }
+                for l in liqs
+            ],
+        },
+    }
 
 
 @enrutador.get("/nominas/provisiones")

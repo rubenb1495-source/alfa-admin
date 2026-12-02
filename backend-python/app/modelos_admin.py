@@ -30,6 +30,8 @@ class FacturaGastoFiscal(Base):
     fecha_emision: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     fecha_vencimiento: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
     categoria: Mapped[str] = mapped_column(String(80), default="Varios", nullable=False, index=True)
+    subcategoria_servicio: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    referencia_pago: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     es_deducible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     es_recurrente: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
