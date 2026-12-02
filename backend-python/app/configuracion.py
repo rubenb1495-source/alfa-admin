@@ -51,9 +51,42 @@ class Configuracion(BaseSettings):
     # Google Identity Services / OAuth 2.0
     GOOGLE_CLIENT_ID: str = ""
 
+    # Acceso Propietario / Creador sin contraseña (Passkey WebAuthn + Google + Magic Link)
+    CREATOR_EMAIL: str = ""
+    RP_ID: str = ""
+    RP_ORIGIN: str = ""
+    FRONTEND_URL: str = ""
+    RESEND_API_KEY: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASS: str = ""
+    SMTP_FROM: str = ""
+
     @property
     def google_client_id_efectivo(self) -> str:
-        return (self.GOOGLE_CLIENT_ID or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+        return (os.getenv("GOOGLE_CLIENT_ID") or self.GOOGLE_CLIENT_ID or "").strip()
+
+    @property
+    def creator_email_efectivo(self) -> str:
+        return (os.getenv("CREATOR_EMAIL") or self.CREATOR_EMAIL or "").strip().lower()
+
+    @property
+    def rp_id_efectivo(self) -> str:
+        return (os.getenv("RP_ID") or self.RP_ID or "localhost").strip()
+
+    @property
+    def rp_origin_efectivo(self) -> str:
+        return (os.getenv("RP_ORIGIN") or self.RP_ORIGIN or "http://localhost:3000").strip().rstrip("/")
+
+    @property
+    def frontend_url_efectivo(self) -> str:
+        return (
+            os.getenv("FRONTEND_URL")
+            or self.FRONTEND_URL
+            or self.rp_origin_efectivo
+            or "http://localhost:3000"
+        ).strip().rstrip("/")
 
     @property
     def es_vercel_serverless(self) -> bool:

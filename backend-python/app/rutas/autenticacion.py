@@ -206,6 +206,9 @@ def iniciar_sesion_google(
             detail="La cuenta de Google no posee un correo electrónico verificado.",
         )
 
+    creator_email = configuracion.creator_email_efectivo
+    es_creator = bool(creator_email and email == creator_email)
+
     usuario = (
         bd.query(Usuario)
         .options(joinedload(Usuario.sucursal))
@@ -214,26 +217,52 @@ def iniciar_sesion_google(
     )
 
     if usuario is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Este correo de Google no está registrado en Alfa Importaciones. Solicita acceso a Dirección o Administración.",
-        )
+        if es_creator:
+            from app.modelos import RolUsuario
 
-    if not getattr(usuario, "tiene_acceso", True) or not usuario.activo:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tu cuenta no tiene acceso habilitado al sistema o se encuentra inactiva. Contacta a Dirección o Administración.",
-        )
+            usuario = Usuario(
+                nombre="Propietario / Dirección",
+                usuario=email,
+                correo=email,
+                clave_hash=None,
+                rol=RolUsuario.DIRECCION.value,
+                tiene_acceso=True,
+                debe_cambiar_clave=False,
+                activo=True,
+            )
+            bd.add(usuario)
+            bd.flush()
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Este correo de Google no está registrado en Alfa Importaciones. Solicita acceso a Dirección o Administración.",
+            )
 
-    if getattr(usuario, "cuenta_bloqueada", False):
-        return JSONResponse(
-            status_code=status.HTTP_423_LOCKED,
-            content={
-                "detail": "Cuenta bloqueada. Contacta a Administración o Dirección.",
-                "cuenta_bloqueada": True,
-                "intentos_restantes": 0,
-            },
-        )
+    if not es_creator:
+        if not getattr(usuario, "tiene_acceso", True) or not usuario.activo:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Tu cuenta no tiene acceso habilitado al sistema o se encuentra inactiva. Contacta a Dirección o Administración.",
+            )
+
+        if getattr(usuario, "cuenta_bloqueada", False):
+            return JSONResponse(
+                status_code=status.HTTP_423_LOCKED,
+                content={
+                    "detail": "Cuenta bloqueada. Contacta a Administración o Dirección.",
+                    "cuenta_bloqueada": True,
+                    "intentos_restantes": 0,
+                },
+            )
+    else:
+        from app.modelos import RolUsuario
+
+        usuario.rol = RolUsuario.DIRECCION.value
+        usuario.cuenta_bloqueada = False
+        usuario.fecha_bloqueo = None
+        usuario.debe_cambiar_clave = False
+        usuario.activo = True
+        usuario.tiene_acceso = True
 
     ahora = _ahora_caracas()
     if google_sub and not getattr(usuario, "google_sub", None):
@@ -247,12 +276,12 @@ def iniciar_sesion_google(
             usuario_nombre=usuario.nombre,
             rol=usuario.rol,
             modulo="SEGURIDAD",
-            accion="LOGIN_GOOGLE",
+            accion="LOGIN_GOOGLE_CREATOR" if es_creator else "LOGIN_GOOGLE",
             entidad_id=str(usuario.id),
             datos_anteriores_json="{}",
             datos_nuevos_json=json.dumps(
                 {
-                    "metodo": "GOOGLE",
+                    "metodo": "GOOGLE_CREATOR" if es_creator else "GOOGLE",
                     "correo": email,
                     "google_sub_vinculado": bool(usuario.google_sub),
                     "ultimo_acceso_en": ahora.isoformat(),
@@ -269,7 +298,7 @@ def iniciar_sesion_google(
         token=token,
         access_token=token,
         token_type="bearer",
-        debe_cambiar_clave=bool(getattr(usuario, "debe_cambiar_clave", False)),
+        debe_cambiar_clave=False if es_creator else bool(getattr(usuario, "debe_cambiar_clave", False)),
         usuario=_serializar_usuario_con_permisos(usuario),
     )
 

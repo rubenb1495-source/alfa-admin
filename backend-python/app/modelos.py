@@ -115,6 +115,35 @@ class Usuario(Base):
 
     sucursal: Mapped[Sucursal | None] = relationship("Sucursal", back_populates="usuarios")
     equipo_venta: Mapped[EquipoVenta | None] = relationship("EquipoVenta", back_populates="miembros")
+    passkeys: Mapped[list["UsuarioPasskey"]] = relationship(
+        "UsuarioPasskey", back_populates="usuario", cascade="all, delete-orphan"
+    )
+
+
+class UsuarioPasskey(Base):
+    __tablename__ = "usuario_passkeys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False, index=True)
+    credential_id: Mapped[str] = mapped_column(String(512), unique=True, index=True, nullable=False)
+    public_key: Mapped[str] = mapped_column(String(2048), nullable=False)
+    sign_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    nombre_dispositivo: Mapped[str] = mapped_column(String(140), default="Dispositivo", nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ultimo_uso_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    usuario: Mapped[Usuario] = relationship("Usuario", back_populates="passkeys")
+
+
+class AuthMagicLink(Base):
+    __tablename__ = "auth_magic_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String(180), index=True, nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    usado: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class TasaDiaria(Base):

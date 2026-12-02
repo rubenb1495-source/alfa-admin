@@ -15,6 +15,7 @@ import {
   Cpu,
   CreditCard,
   FileSpreadsheet,
+  Fingerprint,
   KeyRound,
   LogOut,
   Menu,
@@ -42,6 +43,7 @@ import CampanaAlertas from "@/components/CampanaAlertas";
 import LogoAlfa from "@/components/LogoAlfa";
 import ModalAperturaDiaria from "@/components/ModalAperturaDiaria";
 import ModalCambiarClave from "@/components/ModalCambiarClave";
+import ModalDispositivosPasskey from "@/components/ModalDispositivosPasskey";
 import PantallaCambioClaveObligatorio from "@/components/PantallaCambioClaveObligatorio";
 import { usarSesion } from "@/contexto/SesionContexto";
 import {
@@ -83,6 +85,7 @@ export default function DisenoDashboard({
   const [sidebarColapsado, setSidebarColapsado] = useState(false);
   const [modalTasasAbierto, setModalTasasAbierto] = useState(false);
   const [modalClaveAbierto, setModalClaveAbierto] = useState(false);
+  const [modalPasskeyAbierto, setModalPasskeyAbierto] = useState(false);
   const [menuPerfilAbierto, setMenuPerfilAbierto] = useState(false);
   const [avisoPermiso, setAvisoPermiso] = useState<string | null>(null);
 
@@ -754,6 +757,19 @@ export default function DisenoDashboard({
                       <KeyRound className="w-3.5 h-3.5 text-[#003566]" />
                       Cambiar mi clave
                     </button>
+                    {usuario.rol === "DIRECCION" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPerfilAbierto(false);
+                          setModalPasskeyAbierto(true);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Fingerprint className="w-3.5 h-3.5 text-[#003566]" />
+                        Mis Dispositivos Passkey
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -776,6 +792,10 @@ export default function DisenoDashboard({
         <ModalCambiarClave
           abierto={modalClaveAbierto}
           alCerrar={() => setModalClaveAbierto(false)}
+        />
+        <ModalDispositivosPasskey
+          abierto={modalPasskeyAbierto}
+          alCerrar={() => setModalPasskeyAbierto(false)}
         />
 
         <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto min-w-0">

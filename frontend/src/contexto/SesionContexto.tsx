@@ -11,6 +11,7 @@ interface ValorContextoSesion {
   cargandoTasa: boolean;
   iniciarSesion: (correo: string, clave: string) => Promise<void>;
   iniciarSesionGoogle: (credential: string) => Promise<void>;
+  establecerSesionDesdeRespuesta: (respuesta: RespuestaLogin) => Promise<void>;
   cerrarSesion: () => void;
   recargarTasaHoy: () => Promise<void>;
   actualizarTasaHoyLocal: (tasa: TasaHoy) => void;
@@ -103,6 +104,23 @@ export function ProveedorSesion({ children }: { children: React.ReactNode }) {
     [recargarTasaHoy]
   );
 
+  const establecerSesionDesdeRespuesta = useCallback(
+    async (respuesta: RespuestaLogin) => {
+      guardarToken(respuesta.token);
+      const usr = {
+        ...respuesta.usuario,
+        debe_cambiar_clave: Boolean(
+          respuesta.debe_cambiar_clave ?? respuesta.usuario.debe_cambiar_clave
+        ),
+      };
+      setUsuario(usr);
+      if (!usr.debe_cambiar_clave) {
+        await recargarTasaHoy();
+      }
+    },
+    [recargarTasaHoy]
+  );
+
   const cerrarSesion = useCallback(() => {
     if (obtenerToken()) {
       void solicitarApi("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -130,6 +148,7 @@ export function ProveedorSesion({ children }: { children: React.ReactNode }) {
         cargandoTasa,
         iniciarSesion,
         iniciarSesionGoogle,
+        establecerSesionDesdeRespuesta,
         cerrarSesion,
         recargarTasaHoy,
         actualizarTasaHoyLocal,
