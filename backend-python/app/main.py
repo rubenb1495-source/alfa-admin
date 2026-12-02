@@ -375,6 +375,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=configuracion.lista_origenes_cors,
+    allow_origin_regex=r"^https://alfa-admin-[a-z0-9-]+-ruben-bonilla\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
