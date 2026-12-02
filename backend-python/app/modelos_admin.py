@@ -172,16 +172,43 @@ class ActivoFijo(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     codigo_activo: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
     descripcion: Mapped[str] = mapped_column(String(255), nullable=False)
-    categoria: Mapped[str] = mapped_column(String(80), default="Mobiliario", nullable=False)
-    sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), nullable=True)
+    categoria: Mapped[str] = mapped_column(String(80), default="MOBILIARIO_EQUIPO", nullable=False)
+    sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), nullable=True, index=True)
+    ubicacion_interna: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    marca: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    modelo: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    serial: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    cantidad: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    costo_unitario_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
+    valor_total_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     responsable: Mapped[str] = mapped_column(String(150), default="", nullable=False)
     fecha_compra: Mapped[date] = mapped_column(Date, nullable=False)
     costo_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     vida_util_meses: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
-    estado: Mapped[str] = mapped_column(String(25), default="ACTIVO", nullable=False)
+    estado: Mapped[str] = mapped_column(String(25), default="OPERATIVO", nullable=False, index=True)
+    es_apertura_inicial: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    observaciones: Mapped[str] = mapped_column(Text, default="", nullable=False)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    actualizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     sucursal = relationship("Sucursal")
+    movimientos = relationship("ActivoFijoMovimiento", back_populates="activo", cascade="all, delete-orphan")
+
+
+class ActivoFijoMovimiento(Base):
+    __tablename__ = "activos_fijos_movimientos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    activo_id: Mapped[int] = mapped_column(ForeignKey("activos_fijos.id"), index=True, nullable=False)
+    tipo_movimiento: Mapped[str] = mapped_column(String(30), nullable=False, index=True)  # ALTA | TRASLADO | CAMBIO_ESTADO | DESINCORPORACION
+    sucursal_origen: Mapped[str] = mapped_column(String(140), default="", nullable=False)
+    sucursal_destino: Mapped[str] = mapped_column(String(140), default="", nullable=False)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    motivo: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    activo = relationship("ActivoFijo", back_populates="movimientos")
+    usuario = relationship("Usuario")
 
 
 class ConciliacionBancaria(Base):

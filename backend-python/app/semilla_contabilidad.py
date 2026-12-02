@@ -14,7 +14,7 @@ CUENTAS_BASE_ALFA: list[tuple[str, str, str, str]] = [
     ("1.1.05", "Inventario de Componentes, Repuestos y Accesorios", "ACTIVO", "DEUDORA"),
     ("1.1.06", "Inventario en Tránsito", "ACTIVO", "DEUDORA"),
     ("1.1.07", "Cuentas por Cobrar — Cashea", "ACTIVO", "DEUDORA"),
-    ("1.2.01", "Activos Fijos y Depreciación Acumulada", "ACTIVO", "DEUDORA"),
+    ("1.2.01", "Propiedad, Planta y Equipo (Activos Fijos)", "ACTIVO", "DEUDORA"),
     # 2. PASIVO
     ("2.1.01", "Cuentas por Pagar Proveedores y Consignaciones", "PASIVO", "ACREEDORA"),
     ("2.1.02", "Comisiones por Pagar (Asesores / Encargados)", "PASIVO", "ACREEDORA"),

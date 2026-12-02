@@ -393,6 +393,12 @@ export default function DisenoDashboard({
           visible: esAdmin || esDirector,
         },
         {
+          href: "/dashboard/finanzas/activos-fijos",
+          etiqueta: "Activos Fijos",
+          icono: <Building2 className="w-4 h-4 shrink-0" />,
+          visible: esAdmin,
+        },
+        {
           href: "/dashboard/finanzas/auditoria",
           etiqueta: "Auditoría Interna",
           icono: <Shield className="w-4 h-4 shrink-0" />,

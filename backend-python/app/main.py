@@ -15,7 +15,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import admin_importacion, administracion, alertas, apertura, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, logistica, logistica_avanzada, operaciones, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, logistica, logistica_avanzada, operaciones, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -24,6 +24,25 @@ from app.semilla_finanzas import ejecutar_semilla_finanzas
 def asegurar_columnas_compatibles() -> None:
     """Agrega columnas nuevas de forma idempotente en PostgreSQL y SQLite sin perder datos."""
     inspector = inspect(motor)
+    if inspector.has_table("activos_fijos"):
+        columnas_af = {col["name"] for col in inspector.get_columns("activos_fijos")}
+        nuevas_af = [
+            ("ubicacion_interna", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("marca", "VARCHAR(100) NOT NULL DEFAULT ''"),
+            ("modelo", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("serial", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("cantidad", "INTEGER NOT NULL DEFAULT 1"),
+            ("costo_unitario_usd", "NUMERIC(12, 2) NOT NULL DEFAULT 0"),
+            ("valor_total_usd", "NUMERIC(14, 2) NOT NULL DEFAULT 0"),
+            ("es_apertura_inicial", "BOOLEAN NOT NULL DEFAULT TRUE"),
+            ("observaciones", "TEXT NOT NULL DEFAULT ''"),
+            ("actualizado_en", "TIMESTAMP NULL"),
+        ]
+        for nombre_col, ddl_col in nuevas_af:
+            if nombre_col not in columnas_af:
+                with motor.begin() as conexion:
+                    conexion.execute(text(f"ALTER TABLE activos_fijos ADD COLUMN {nombre_col} {ddl_col}"))
+
     if inspector.has_table("usuarios"):
         columnas_usr_eq = {col["name"] for col in inspector.get_columns("usuarios")}
         if "equipo_venta_id" not in columnas_usr_eq:
@@ -188,6 +207,7 @@ def asegurar_columnas_compatibles() -> None:
                         "ADD COLUMN fuente_tasa VARCHAR(30) NOT NULL DEFAULT 'MANUAL'"
                     )
                 )
+
     if inspector.has_table("usuarios"):
         columnas_usr = {col["name"] for col in inspector.get_columns("usuarios")}
         nuevas_usuarios = [
@@ -411,6 +431,7 @@ app.include_router(tesoreria.enrutador)
 app.include_router(direccion.enrutador)
 app.include_router(alertas.enrutador)
 app.include_router(administracion.enrutador)
+app.include_router(activos_fijos.enrutador)
 app.include_router(vueltos.enrutador)
 app.include_router(admin_importacion.enrutador)
 app.include_router(respaldo.enrutador)
