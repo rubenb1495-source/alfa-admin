@@ -1487,8 +1487,11 @@ def listar_personal_pago_rapido(
                 "fecha_egreso": u.fecha_egreso.isoformat() if getattr(u, "fecha_egreso", None) else None,
                 "horas_jornada_diaria": float(getattr(u, "horas_jornada_diaria", None) or Decimal("8.00")),
                 "salario_base_usd": _r2(sal),
+                "sueldo_base_usd": _r2(sal),
                 "bonos_mensuales_usd": _r2(alim + fijos),
                 "sueldo_total_mensual_usd": _r2(sal + alim + fijos),
+                "comision_pasillo_pct": float(getattr(u, "comision_pasillo_pct", 0) or 0),
+                "comision_leads_pct": float(getattr(u, "comision_leads_pct", 0) or 0),
                 "quincena_sugerida_usd": _r2(quincena_sug),
                 "saldo_prestamos_adelantos_usd": _r2(saldo_deudas),
                 "deudas_pendientes": [
@@ -1984,12 +1987,15 @@ class NuevoIngresoPersonalEntrada(BaseModel):
     fecha_egreso: date | None = None
     horas_jornada_diaria: Decimal = Field(default=Decimal("8.00"), gt=Decimal("0"), le=Decimal("24"))
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    sueldo_base_usd: Decimal | None = Field(default=None, ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bonos_fijos_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     tipo_contrato: str = Field(default="TIEMPO_INDETERMINADO", max_length=40)
     cuenta_bancaria_pago: str = Field(default="", max_length=120)
     esquema_comision: str = Field(default="", max_length=120)
     porcentaje_comision: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_pasillo_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_leads_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
     meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notas_laborales: str = Field(default="", max_length=1000)
 
@@ -2076,13 +2082,18 @@ def registrar_nuevo_ingreso_unificado(
     u.fecha_ingreso = datos.fecha_ingreso or u.fecha_ingreso or obtener_fecha_hoy()
     u.fecha_egreso = datos.fecha_egreso
     u.horas_jornada_diaria = _q2(datos.horas_jornada_diaria)
-    u.salario_base_usd = _q2(datos.salario_base_usd)
+    sueldo_final = datos.sueldo_base_usd if datos.sueldo_base_usd is not None else datos.salario_base_usd
+    u.salario_base_usd = _q2(sueldo_final)
     u.bono_alimentacion_usd = _q2(datos.bono_alimentacion_usd)
     u.bonos_fijos_usd = _q2(datos.bonos_fijos_usd)
     u.tipo_contrato = datos.tipo_contrato.strip().upper() or "TIEMPO_INDETERMINADO"
     u.cuenta_bancaria_pago = datos.cuenta_bancaria_pago.strip()
     u.esquema_comision = esquema_final
     u.porcentaje_comision = pct_final
+    if datos.comision_pasillo_pct is not None:
+        u.comision_pasillo_pct = _q2(datos.comision_pasillo_pct)
+    if datos.comision_leads_pct is not None:
+        u.comision_leads_pct = _q2(datos.comision_leads_pct)
     u.meta_mensual_usd = _q2(datos.meta_mensual_usd)
     u.notas_laborales = datos.notas_laborales.strip()
     u.activo = True
@@ -2119,6 +2130,9 @@ def registrar_nuevo_ingreso_unificado(
         "cargo": u.cargo,
         "tiene_acceso": u.tiene_acceso,
         "salario_base_usd": _r2(u.salario_base_usd),
+        "sueldo_base_usd": _r2(u.salario_base_usd),
+        "comision_pasillo_pct": float(u.comision_pasillo_pct or 0),
+        "comision_leads_pct": float(u.comision_leads_pct or 0),
         "esquema_comision": u.esquema_comision,
         "porcentaje_comision": float(u.porcentaje_comision),
     }
@@ -2242,10 +2256,13 @@ def obtener_ficha_integral_empleado(
             "tipo_contrato": emp.tipo_contrato or "TIEMPO_INDETERMINADO",
             "cuenta_bancaria_pago": emp.cuenta_bancaria_pago or "",
             "salario_base_usd": _r2(sal),
+            "sueldo_base_usd": _r2(sal),
             "bono_alimentacion_usd": _r2(alim),
             "bonos_fijos_usd": _r2(fijos),
             "total_mensual_usd": _r2(total_mensual),
             "quincena_base_usd": _r2(total_mensual / Decimal("2")),
+            "comision_pasillo_pct": float(getattr(emp, "comision_pasillo_pct", 0) or 0),
+            "comision_leads_pct": float(getattr(emp, "comision_leads_pct", 0) or 0),
             "esquema_comision": emp.esquema_comision or _esquema_comision_por_defecto(emp.rol)[0],
             "porcentaje_comision": float(emp.porcentaje_comision or 0),
             "meta_mensual_usd": _r2(Decimal(emp.meta_mensual_usd or 0)),
@@ -2570,6 +2587,100 @@ def crear_contrato(
 
 
 # ---------------- 6. Auditoría Inmutable y Estado de Resultados (P&L) ----------------
+
+
+@enrutador.get("/auditoria-operativa")
+def resumen_auditoria_operativa(
+    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Resumen de auditoría operativa y seguridad para el módulo dedicado /dashboard/auditoria."""
+    from app.modelos_admin import ActivoFijoMovimiento
+
+    ventas_anuladas = (
+        bd.query(Venta)
+        .options(joinedload(Venta.sucursal), joinedload(Venta.asesor))
+        .filter(Venta.estado == EstadoVenta.ANULADA.value)
+        .order_by(Venta.id.desc())
+        .limit(50)
+        .all()
+    )
+    ventas_sin_cargador = (
+        bd.query(Venta)
+        .options(joinedload(Venta.sucursal), joinedload(Venta.asesor))
+        .filter(Venta.sin_cargador.is_(True))
+        .order_by(Venta.id.desc())
+        .limit(50)
+        .all()
+    )
+    cuentas_bloqueadas = (
+        bd.query(Usuario)
+        .filter(Usuario.cuenta_bloqueada.is_(True))
+        .order_by(Usuario.id.desc())
+        .all()
+    )
+    movs_activos = (
+        bd.query(ActivoFijoMovimiento)
+        .options(joinedload(ActivoFijoMovimiento.activo), joinedload(ActivoFijoMovimiento.usuario))
+        .order_by(ActivoFijoMovimiento.id.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "totales": {
+            "ventas_anuladas": len(ventas_anuladas),
+            "ventas_sin_cargador": len(ventas_sin_cargador),
+            "cuentas_bloqueadas": len(cuentas_bloqueadas),
+            "movimientos_activos": len(movs_activos),
+        },
+        "ventas_anuladas": [
+            {
+                "id": v.id,
+                "numero_venta": v.numero_venta,
+                "fecha": v.fecha.isoformat(),
+                "sucursal": v.sucursal.nombre if v.sucursal else "General",
+                "asesor": v.asesor.nombre if v.asesor else "—",
+                "monto_usd": _r2(v.total_promo_usd),
+                "motivo": v.motivo_anulacion or "Anulada",
+            }
+            for v in ventas_anuladas
+        ],
+        "ventas_sin_cargador": [
+            {
+                "id": v.id,
+                "numero_venta": v.numero_venta,
+                "fecha": v.fecha.isoformat(),
+                "sucursal": v.sucursal.nombre if v.sucursal else "General",
+                "asesor": v.asesor.nombre if v.asesor else "—",
+                "monto_usd": _r2(v.total_promo_usd),
+                "motivo": v.motivo_sin_cargador or "Entregado sin cargador",
+            }
+            for v in ventas_sin_cargador
+        ],
+        "cuentas_bloqueadas": [
+            {
+                "id": u.id,
+                "nombre": u.nombre,
+                "correo": u.correo or "",
+                "rol": u.rol,
+                "intentos_fallidos": u.intentos_fallidos,
+            }
+            for u in cuentas_bloqueadas
+        ],
+        "movimientos_activos": [
+            {
+                "id": m.id,
+                "codigo_activo": m.activo.codigo_activo if m.activo else f"#{m.activo_id}",
+                "tipo_movimiento": m.tipo_movimiento,
+                "origen": m.sucursal_origen,
+                "destino": m.sucursal_destino,
+                "usuario": m.usuario.nombre if m.usuario else "Admin",
+                "motivo": m.motivo,
+                "fecha": m.fecha.isoformat() if m.fecha else None,
+            }
+            for m in movs_activos
+        ],
+    }
 
 
 @enrutador.get("/auditoria")

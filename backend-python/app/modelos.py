@@ -111,6 +111,8 @@ class Usuario(Base):
     categoria_laboral: Mapped[str] = mapped_column(String(40), default="ASESOR", nullable=False)
     esquema_comision: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     porcentaje_comision: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=Decimal("0"), nullable=False)
+    comision_pasillo_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
+    comision_leads_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
     notas_laborales: Mapped[str] = mapped_column(Text, default="", nullable=False)
     sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), nullable=True)
     equipo_venta_id: Mapped[int | None] = mapped_column(ForeignKey("equipos_venta.id"), index=True, nullable=True)

@@ -153,3 +153,36 @@ def calcular_nomina_quincena(
         "quincena_pagada": quincena_pagada,
         "bloqueado_doble_pago": quincena_pagada,
     }
+
+
+ORIGENES_DIGITALES_LEAD = {"LEAD", "WHATSAPP", "INSTAGRAM", "TIKTOK", "FACEBOOK"}
+ROLES_DOBLE_ESCALA = {"ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"}
+
+
+def es_origen_lead(origen_venta: str | None) -> bool:
+    orig = (origen_venta or "PASILLO").strip().upper()
+    return orig in ORIGENES_DIGITALES_LEAD
+
+
+def obtener_tasas_comision_empleado(usuario: Any) -> tuple[Decimal, Decimal]:
+    """
+    Lee directamente (comision_pasillo_pct, comision_leads_pct) de la ficha del empleado.
+    Si ambos están en 0.00 (usuarios históricos sin configurar), usa el fallback por rol comercial.
+    """
+    if usuario is None:
+        return Decimal("0.00"), Decimal("0.00")
+    pasillo = _q2(getattr(usuario, "comision_pasillo_pct", 0) or 0)
+    leads = _q2(getattr(usuario, "comision_leads_pct", 0) or 0)
+    if pasillo > Decimal("0") or leads > Decimal("0"):
+        return pasillo, leads
+    rol = (getattr(usuario, "rol", "") or "").upper()
+    if rol in ("ENCARGADO_TIENDA", "LIDER"):
+        return Decimal("5.00"), Decimal("8.00")
+    if rol in ("ASESORA", "LIDER_VENTAS"):
+        return Decimal("1.00"), Decimal("8.00")
+    return Decimal("0.00"), Decimal("0.00")
+
+
+def obtener_porcentaje_comision_venta(usuario: Any, origen_venta: str | None) -> Decimal:
+    pasillo_pct, leads_pct = obtener_tasas_comision_empleado(usuario)
+    return leads_pct if es_origen_lead(origen_venta) else pasillo_pct

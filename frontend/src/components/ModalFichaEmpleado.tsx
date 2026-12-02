@@ -45,6 +45,8 @@ interface FichaIntegral {
     quincena_base_usd: number;
     esquema_comision: string;
     porcentaje_comision: number;
+    comision_pasillo_pct?: number;
+    comision_leads_pct?: number;
     meta_mensual_usd: number;
     notas_laborales: string;
   };
@@ -356,6 +358,14 @@ export default function ModalFichaEmpleado({ usuarioId, alCerrar, alEditar }: Pr
                       <span className="text-slate-500">Esquema Comisión:</span>
                       <span className="font-semibold text-slate-800">
                         {ficha.colaborador.esquema_comision} ({ficha.colaborador.porcentaje_comision}%)
+                      </span>
+                      <span className="text-slate-500">Comisión Pasillo:</span>
+                      <span className="font-bold text-[#003566]">
+                        {ficha.colaborador.comision_pasillo_pct ?? 0}%
+                      </span>
+                      <span className="text-slate-500">Comisión Leads:</span>
+                      <span className="font-bold text-emerald-700">
+                        {ficha.colaborador.comision_leads_pct ?? 0}%
                       </span>
                       <span className="text-slate-500">Cuenta / Pago Móvil:</span>
                       <span className="font-semibold text-slate-800">

@@ -123,6 +123,10 @@ export default function DisenoDashboard({
         !(esVueltosPermitido && rutaActual.startsWith("/dashboard/finanzas/vueltos")) &&
         !(esComisionesPermitido && rutaActual.startsWith("/dashboard/finanzas/comisiones"))) ||
       rutaActual.startsWith("/dashboard/usuarios") ||
+      (rutaActual.startsWith("/dashboard/fiscal") && !esDir) ||
+      (rutaActual.startsWith("/dashboard/laboral") && !esDir) ||
+      (rutaActual.startsWith("/dashboard/contable") && !esDir) ||
+      (rutaActual.startsWith("/dashboard/auditoria") && !esDir) ||
       (rutaActual.startsWith("/dashboard/direccion") && !esDir) ||
       (rutaActual.startsWith("/dashboard/administracion") && !esDir) ||
       (rutaActual.startsWith("/dashboard/contabilidad") && !esDir);
@@ -170,6 +174,35 @@ export default function DisenoDashboard({
     esLiderVentas;
 
   const grupos: GrupoNav[] = [
+    {
+      titulo: "Administración Ejecutiva",
+      enlaces: [
+        {
+          href: "/dashboard/fiscal",
+          etiqueta: "Gestión Fiscal",
+          icono: <Receipt className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/laboral",
+          etiqueta: "Gestión Laboral",
+          icono: <Users className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/contable",
+          etiqueta: "Gestión Contable",
+          icono: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/auditoria",
+          etiqueta: "Auditoría",
+          icono: <Shield className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+      ],
+    },
     {
       titulo: "Dirección",
       enlaces: [

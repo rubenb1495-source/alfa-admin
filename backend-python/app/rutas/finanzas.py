@@ -865,8 +865,11 @@ def calcular_reporte_comisiones(
         ventas_propias = ventas_pasillo + ventas_leads
 
         es_encargado = u.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
-        tasa_pasillo = Decimal("0.05") if es_encargado else Decimal("0.01")
-        tasa_leads = Decimal("0.08")
+        from app.servicios.nomina_calculo import obtener_tasas_comision_empleado
+
+        pct_pasillo, pct_leads = obtener_tasas_comision_empleado(u)
+        tasa_pasillo = pct_pasillo / Decimal("100")
+        tasa_leads = pct_leads / Decimal("100")
 
         com_pasillo = (ventas_pasillo * tasa_pasillo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         com_leads = (ventas_leads * tasa_leads).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -880,6 +883,7 @@ def calcular_reporte_comisiones(
             RolUsuario.ASESORA.value,
             RolUsuario.ENCARGADO_TIENDA.value,
             RolUsuario.LIDER.value,
+            RolUsuario.LIDER_VENTAS.value,
             RolUsuario.TECNICO.value,
         ):
             reporte.append(
@@ -889,10 +893,10 @@ def calcular_reporte_comisiones(
                     "rol": u.rol,
                     "es_encargado": es_encargado,
                     "ventas_pasillo_usd": redondear_usd(ventas_pasillo),
-                    "porcentaje_pasillo": 5 if es_encargado else 1,
+                    "porcentaje_pasillo": float(pct_pasillo),
                     "comision_pasillo_usd": redondear_usd(com_pasillo),
                     "ventas_leads_usd": redondear_usd(ventas_leads),
-                    "porcentaje_leads": 8,
+                    "porcentaje_leads": float(pct_leads),
                     "comision_leads_usd": redondear_usd(com_leads),
                     "ventas_promo_usd": redondear_usd(ventas_propias),
                     "comision_ventas_1_usd": redondear_usd(com_ventas_total),
@@ -1124,7 +1128,10 @@ def obtener_reporte_comisiones_avanzado(
 
     def _asegurar_persona(u: Usuario) -> dict[str, Any]:
         if u.id not in acumulado:
+            from app.servicios.nomina_calculo import obtener_tasas_comision_empleado
+
             es_enc = u.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
+            pct_pas_u, pct_lead_u = obtener_tasas_comision_empleado(u)
             acumulado[u.id] = {
                 "personal_id": u.id,
                 "nombre": u.nombre,
@@ -1132,8 +1139,8 @@ def obtener_reporte_comisiones_avanzado(
                 "es_encargado": es_enc,
                 "modalidad": getattr(u, "modalidad", "PRESENCIAL") or "PRESENCIAL",
                 "telefono": getattr(u, "telefono", "") or "",
-                "porcentaje_pasillo": 5 if es_enc else 1,
-                "porcentaje_lead": 8,
+                "porcentaje_pasillo": float(pct_pas_u),
+                "porcentaje_lead": float(pct_lead_u),
                 "cantidad_pasillo": 0,
                 "base_pasillo_usd": Decimal("0"),
                 "comision_pasillo_usd": Decimal("0"),
@@ -1174,10 +1181,12 @@ def obtener_reporte_comisiones_avanzado(
 
         origen_vta = (getattr(v, "origen_venta", OrigenVenta.PASILLO.value) or OrigenVenta.PASILLO.value).upper()
         estado_com_vta = (getattr(v, "estado_comision", EstadoComision.PENDIENTE.value) or EstadoComision.PENDIENTE.value).upper()
-        es_lead = origen_vta == OrigenVenta.LEAD.value
-        es_enc = u.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
-        pct = 8 if es_lead else (5 if es_enc else 1)
-        comision = (base_promo * Decimal(pct) / Decimal("100")).quantize(
+        from app.servicios.nomina_calculo import es_origen_lead, obtener_porcentaje_comision_venta
+
+        es_lead = es_origen_lead(origen_vta)
+        pct_dec = obtener_porcentaje_comision_venta(u, origen_vta)
+        pct = float(pct_dec)
+        comision = (base_promo * pct_dec / Decimal("100")).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
 
@@ -1293,12 +1302,12 @@ def _calcular_comision_venta_individual(venta: Venta, usuario: Usuario) -> tuple
                 nombres.append(f"{det.cantidad}x {desc}" if det.cantidad > 1 else desc)
         productos_txt = ", ".join(nombres) if nombres else "Servicio Técnico"
 
+    from app.servicios.nomina_calculo import obtener_porcentaje_comision_venta
+
     origen_vta = (getattr(venta, "origen_venta", OrigenVenta.PASILLO.value) or OrigenVenta.PASILLO.value).upper()
-    es_lead = origen_vta == OrigenVenta.LEAD.value
-    es_enc = usuario.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
-    pct = 8 if es_lead else (5 if es_enc else 1)
-    comision = (base_promo * Decimal(pct) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return base_promo, origen_vta, pct, comision, productos_txt
+    pct_dec = obtener_porcentaje_comision_venta(usuario, origen_vta)
+    comision = (base_promo * pct_dec / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return base_promo, origen_vta, float(pct_dec), comision, productos_txt
 
 
 def _serializar_liquidacion(liq: LiquidacionComision, incluir_ventas: bool = False) -> dict[str, Any]:

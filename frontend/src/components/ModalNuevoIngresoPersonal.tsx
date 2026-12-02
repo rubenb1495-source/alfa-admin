@@ -40,6 +40,8 @@ export interface DatosInicialesPersonal {
   cuenta_bancaria_pago?: string;
   esquema_comision?: string;
   porcentaje_comision?: number;
+  comision_pasillo_pct?: number;
+  comision_leads_pct?: number;
   meta_mensual_usd?: number;
   notas_laborales?: string;
 }
@@ -107,6 +109,8 @@ export default function ModalNuevoIngresoPersonal({
   const [cuentaBancaria, setCuentaBancaria] = useState("");
   const [esquemaComision, setEsquemaComision] = useState("");
   const [porcentajeComision, setPorcentajeComision] = useState("");
+  const [comisionPasilloPct, setComisionPasilloPct] = useState("1");
+  const [comisionLeadsPct, setComisionLeadsPct] = useState("8");
   const [metaMensual, setMetaMensual] = useState("0");
   const [notasLaborales, setNotasLaborales] = useState("");
 
@@ -149,6 +153,19 @@ export default function ModalNuevoIngresoPersonal({
       d?.porcentaje_comision !== undefined && d?.porcentaje_comision !== null
         ? String(d.porcentaje_comision)
         : ""
+    );
+    const rolInit = (d?.rol || "ASESORA").toUpperCase();
+    const defPasillo = rolInit === "ENCARGADO_TIENDA" || rolInit === "LIDER" ? "5" : ["ASESORA", "LIDER_VENTAS"].includes(rolInit) ? "1" : "0";
+    const defLeads = ["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(rolInit) ? "8" : "0";
+    setComisionPasilloPct(
+      d?.comision_pasillo_pct !== undefined && d?.comision_pasillo_pct !== null
+        ? String(d.comision_pasillo_pct)
+        : defPasillo
+    );
+    setComisionLeadsPct(
+      d?.comision_leads_pct !== undefined && d?.comision_leads_pct !== null
+        ? String(d.comision_leads_pct)
+        : defLeads
     );
     setMetaMensual(String(d?.meta_mensual_usd ?? 0));
     setNotasLaborales(d?.notas_laborales || "");
@@ -194,12 +211,15 @@ export default function ModalNuevoIngresoPersonal({
         fecha_egreso: fechaEgreso || null,
         horas_jornada_diaria: Number(horasJornada) || 8,
         salario_base_usd: Number(salarioBase) || 0,
+        sueldo_base_usd: Number(salarioBase) || 0,
         bono_alimentacion_usd: Number(bonoAlim) || 0,
         bonos_fijos_usd: Number(bonosFijos) || 0,
         tipo_contrato: tipoContrato,
         cuenta_bancaria_pago: cuentaBancaria.trim(),
         esquema_comision: esquemaComision.trim(),
         porcentaje_comision: porcentajeComision.trim() ? Number(porcentajeComision) : null,
+        comision_pasillo_pct: Number(comisionPasilloPct) || 0,
+        comision_leads_pct: Number(comisionLeadsPct) || 0,
         meta_mensual_usd: Number(metaMensual) || 0,
         notas_laborales: notasLaborales.trim(),
       };
@@ -498,43 +518,58 @@ export default function ModalNuevoIngresoPersonal({
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Esquema de Comisión (opcional, auto por rol si queda vacío)
-                </label>
-                <input
-                  type="text"
-                  value={esquemaComision}
-                  onChange={(e) => setEsquemaComision(e.target.value)}
-                  placeholder="Ej. 3% Ventas Equipos o 50% Mano de Obra ST"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
-                />
+              <div className="sm:col-span-3 rounded-xl border border-[#003566]/20 bg-[#EDF3FA]/60 p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase text-[#003566]">
+                    Esquema de Remuneración (Sueldo + Doble Escala Comisiones)
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                    Diario: ${(totalMensual / 30).toFixed(2)} · Quincena: ${quincenaEstimada.toFixed(2)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      % Comisión Ventas por Pasillo {["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(rol) ? "*" : "(opcional)"}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={comisionPasilloPct}
+                      onChange={(e) => setComisionPasilloPct(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-[#003566] focus:border-[#003566] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      % Comisión Ventas por Leads {["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(rol) ? "*" : "(opcional)"}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={comisionLeadsPct}
+                      onChange={(e) => setComisionLeadsPct(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-emerald-700 focus:border-[#003566] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Meta Mensual (USD)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={metaMensual}
+                      onChange={(e) => setMetaMensual(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
+                    />
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">% Comisión</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.01"
-                  value={porcentajeComision}
-                  onChange={(e) => setPorcentajeComision(e.target.value)}
-                  placeholder="Auto"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Meta Mensual (USD)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={metaMensual}
-                  onChange={(e) => setMetaMensual(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Datos Bancarios / Pago Móvil / Zelle
                 </label>

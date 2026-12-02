@@ -234,6 +234,8 @@ def asegurar_columnas_compatibles() -> None:
             ("categoria_laboral", "VARCHAR(40) NOT NULL DEFAULT 'ASESOR'"),
             ("esquema_comision", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("porcentaje_comision", "NUMERIC(6, 2) NOT NULL DEFAULT 0"),
+            ("comision_pasillo_pct", "NUMERIC(5, 2) NOT NULL DEFAULT 0.00"),
+            ("comision_leads_pct", "NUMERIC(5, 2) NOT NULL DEFAULT 0.00"),
             ("notas_laborales", "TEXT NOT NULL DEFAULT ''"),
         ]
         for nombre_col, ddl_col in nuevas_usuarios:

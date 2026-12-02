@@ -39,6 +39,7 @@ from app.modelos_finanzas import (
 from app.modelos_logistica import Equipo, EstadoEquipo, MovimientoInventario
 from app.rutas.tasas import obtener_fecha_hoy
 from app.seguridad import requerir_roles
+from app.servicios.nomina_calculo import obtener_porcentaje_comision_venta
 
 enrutador = APIRouter(prefix="/api/ventas", tags=["Panel Integral del Líder de Ventas"])
 
@@ -120,19 +121,7 @@ def _normalizar_origen(origen: str | None) -> str:
 
 
 def _porcentaje_comision_venta(asesor: Usuario | None, origen: str) -> Decimal:
-    if asesor is None:
-        return Decimal("0.00")
-    rol = (asesor.rol or "").upper()
-    if rol in (RolUsuario.DIRECCION.value, RolUsuario.ADMINISTRACION.value, RolUsuario.DIRECTOR.value):
-        return Decimal("0.00")
-    if origen == "LEAD":
-        return Decimal("8.00")
-    if rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value):
-        return Decimal("5.00")
-    if rol in (RolUsuario.ASESORA.value, RolUsuario.LIDER_VENTAS.value):
-        return Decimal("1.00")
-    pct_custom = Decimal(str(getattr(asesor, "porcentaje_comision", 0) or 0))
-    return pct_custom if pct_custom > Decimal("0") else Decimal("1.00")
+    return obtener_porcentaje_comision_venta(asesor, origen)
 
 
 def _resolver_sucursal_id(bd: Session, sucursal_id: int | None, sucursal: str | None) -> int | None:

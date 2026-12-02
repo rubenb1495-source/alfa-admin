@@ -71,6 +71,11 @@ class UsuarioSalida(BaseModel):
     salario_base_usd: Decimal = Decimal("0")
     bono_alimentacion_usd: Decimal = Decimal("0")
     bonos_fijos_usd: Decimal = Decimal("0")
+    comision_pasillo_pct: Decimal = Decimal("0")
+    comision_leads_pct: Decimal = Decimal("0")
+    fecha_ingreso: date | None = None
+    fecha_egreso: date | None = None
+    horas_jornada_diaria: Decimal = Decimal("8.00")
     activo: bool
     motivo_estado: str | None = None
     ultimo_acceso_en: datetime | None = None
