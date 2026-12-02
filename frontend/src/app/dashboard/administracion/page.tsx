@@ -191,6 +191,25 @@ export default function PaginaAdministracionFinanzas() {
   const esAdmin = usuario ? esRolAdministrativo(usuario.rol) : false;
 
   const [tab, setTab] = useState<TabAdmin>("pnl");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab") as TabAdmin | null;
+    const validos: TabAdmin[] = [
+      "pnl",
+      "vueltos",
+      "fiscal",
+      "gastos",
+      "nomina",
+      "conciliacion",
+      "activos",
+      "auditoria",
+    ];
+    if (t && validos.includes(t)) {
+      setTab(t);
+    }
+  }, []);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);

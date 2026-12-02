@@ -121,6 +121,22 @@ export default function PaginaContabilidad() {
   const esAdmin = usuario ? esRolAdministrativo(usuario.rol) : false;
 
   const [tab, setTab] = useState<TabContab>("balance");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab") as TabContab | null;
+    const validos: TabContab[] = [
+      "balance",
+      "pnl",
+      "rentabilidad",
+      "prestamos",
+      "diario",
+    ];
+    if (t && validos.includes(t)) {
+      setTab(t);
+    }
+  }, []);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);

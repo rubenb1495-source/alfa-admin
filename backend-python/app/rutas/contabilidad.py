@@ -909,3 +909,179 @@ def obtener_rentabilidad_real_ventas(
         },
         "ventas": filas,
     }
+
+
+class RepartoSocioItem(BaseModel):
+    nombre: str = Field(min_length=2, max_length=160)
+    porcentaje: Decimal = Field(gt=Decimal("0"), le=Decimal("100"))
+
+
+class RepartirUtilidadesEntrada(BaseModel):
+    monto_total_usd: Decimal = Field(gt=Decimal("0"))
+    instrumento_pago_id: int
+    fecha: date | None = None
+    referencia: str = Field(default="", max_length=120)
+    descripcion: str = Field(default="", max_length=255)
+    socios: list[RepartoSocioItem] = Field(min_length=1)
+
+
+@enrutador.get("/utilidades")
+def obtener_panel_utilidades(
+    usuario_actual: Usuario = Depends(requerir_direccion_lectura),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Retorna la utilidad disponible, socios cargados en apertura y el historial de repartos/aportes."""
+    import json
+    from app.modelos_admin import AuditLog
+
+    bal = obtener_balance_general(usuario_actual, bd)
+    pat_map = {p["codigo"]: p["saldo_usd"] for p in bal["patrimonio"]["detalle"]}
+    utilidad_disp = float(pat_map.get("3.2.01", 0.0))
+    capital_social = float(pat_map.get("3.1.01", 0.0))
+
+    # Leer socios desde el último registro de Apertura (Personal/Nómina/Socios)
+    socios: list[dict[str, Any]] = []
+    logs_ap = (
+        bd.query(AuditLog)
+        .filter(AuditLog.modulo == "APERTURA")
+        .order_by(AuditLog.id.desc())
+        .limit(20)
+        .all()
+    )
+    for lg in logs_ap:
+        if not lg.datos_nuevos_json:
+            continue
+        try:
+            payload = json.loads(lg.datos_nuevos_json)
+            if isinstance(payload, dict) and payload.get("socios"):
+                for s in payload["socios"]:
+                    nom = str(s.get("nombre_socio") or s.get("nombre") or "").strip()
+                    pct = float(s.get("porcentaje_participacion") or s.get("porcentaje") or 0)
+                    if nom and pct > 0:
+                        socios.append({"nombre": nom, "porcentaje": pct})
+                if socios:
+                    break
+        except Exception:
+            continue
+
+    movs = (
+        bd.query(Pago)
+        .options(joinedload(Pago.instrumento))
+        .filter(
+            Pago.anulado.is_(False),
+            Pago.origen_tipo.in_(["REPARTICION_GANANCIAS", "APORTE_CAPITAL"]),
+        )
+        .order_by(Pago.fecha.desc(), Pago.id.desc())
+        .limit(100)
+        .all()
+    )
+
+    return {
+        "utilidad_disponible_usd": utilidad_disp,
+        "capital_social_usd": capital_social,
+        "patrimonio_total_usd": bal["patrimonio"]["total_usd"],
+        "socios": socios,
+        "historial": [
+            {
+                "id": m.id,
+                "fecha": m.fecha.isoformat(),
+                "tipo": m.origen_tipo,
+                "monto_usd": _r2(m.usd_nominal),
+                "instrumento": m.instrumento.nombre if m.instrumento else "",
+                "referencia": m.referencia,
+                "nota": m.nota,
+            }
+            for m in movs
+        ],
+    }
+
+
+@enrutador.post("/utilidades/repartir", status_code=status.HTTP_201_CREATED)
+def repartir_utilidades_socios(
+    datos: RepartirUtilidadesEntrada,
+    usuario_actual: Usuario = Depends(requerir_admin),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Reparte utilidades proporcionalmente entre los socios (tolerancia 0.02%) con egreso en Tesorería y asiento 3.2.01 vs 1.1.01."""
+    suma_pct = sum((Decimal(str(s.porcentaje)) for s in datos.socios), Decimal("0"))
+    if abs(suma_pct - Decimal("100.00")) > Decimal("0.02"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"La suma de porcentajes de los socios debe ser 100% (actual: {suma_pct:.2f}%).",
+        )
+
+    inst = (
+        bd.query(InstrumentoFinanciero)
+        .filter(InstrumentoFinanciero.id == datos.instrumento_pago_id, InstrumentoFinanciero.activo.is_(True))
+        .first()
+    )
+    if inst is None:
+        raise HTTPException(status_code=404, detail="Instrumento financiero no encontrado.")
+
+    fecha_op = datos.fecha or obtener_fecha_hoy()
+    tasa = _tasa_bcv_hoy(bd)
+    es_bs = inst.moneda == MonedaInstrumento.BS.value
+    total_repartir = _q2(datos.monto_total_usd)
+    ref_base = datos.referencia.strip() or f"DIV-{fecha_op.strftime('%Y%m%d')}"
+
+    desglose: list[dict[str, Any]] = []
+    acumulado = Decimal("0.00")
+    lineas_asiento: list[dict[str, Any]] = []
+
+    for idx, s in enumerate(datos.socios):
+        if idx == len(datos.socios) - 1:
+            monto_s = _q2(total_repartir - acumulado)
+        else:
+            monto_s = _q2((total_repartir * Decimal(str(s.porcentaje))) / Decimal("100"))
+            acumulado += monto_s
+
+        monto_orig = _q2(monto_s * tasa) if es_bs else monto_s
+        pago = Pago(
+            venta_id=None,
+            instrumento_id=inst.id,
+            fecha=fecha_op,
+            tipo_movimiento=TipoMovimientoPago.EGRESO.value,
+            tipo_documento=TipoDocumentoPago.TESORERIA.value,
+            monto_moneda_origen=monto_orig,
+            moneda=inst.moneda,
+            tasa_bcv_dia=tasa if es_bs else Decimal("0"),
+            tasa_usdt_dia=Decimal("0"),
+            usd_nominal=monto_s,
+            usd_real=monto_s,
+            cubre_promo_usd=Decimal("0"),
+            referencia=f"{ref_base}-{idx + 1}",
+            estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+            verificado_por_id=usuario_actual.id,
+            conciliado=False,
+            anulado=False,
+            categoria="Repartición de Ganancias",
+            origen_tipo="REPARTICION_GANANCIAS",
+            origen_id=0,
+            nota=f"Reparto utilidades ({s.porcentaje}%) · {s.nombre}" + (f" · {datos.descripcion.strip()}" if datos.descripcion.strip() else ""),
+        )
+        bd.add(pago)
+        bd.flush()
+        lineas_asiento.append(
+            {"cuenta_codigo": "3.2.01", "debe_usd": monto_s, "haber_usd": Decimal("0"), "nota": f"Dividendo {s.nombre} ({s.porcentaje}%)"}
+        )
+        desglose.append({"socio": s.nombre, "porcentaje": float(s.porcentaje), "monto_usd": _r2(monto_s), "pago_id": pago.id})
+
+    lineas_asiento.append(
+        {"cuenta_codigo": "1.1.01", "debe_usd": Decimal("0"), "haber_usd": total_repartir, "nota": f"Egreso reparto utilidades ({inst.nombre})"}
+    )
+    asiento = crear_asiento_contable(
+        bd=bd,
+        usuario=usuario_actual,
+        fecha_op=fecha_op,
+        descripcion=datos.descripcion.strip() or f"Reparto de utilidades ({len(datos.socios)} socios)",
+        origen_tipo="REPARTICION_GANANCIAS",
+        origen_id=desglose[0]["pago_id"],
+        lineas=lineas_asiento,
+    )
+    bd.commit()
+    return {
+        "asiento_id": asiento.id,
+        "monto_total_usd": _r2(total_repartir),
+        "instrumento": inst.nombre,
+        "desglose": desglose,
+    }

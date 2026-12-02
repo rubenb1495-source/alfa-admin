@@ -96,13 +96,29 @@ export default function DisenoDashboard({
     if (cargandoSesion || !usuario) return;
     const esAdm = esRolAdministrativo(usuario.rol);
     const esDir = usuario.rol === "DIRECTOR";
+    const esVueltosPermitido =
+      esAdm ||
+      esDir ||
+      ["ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(usuario.rol);
+    const esComisionesPermitido =
+      esAdm ||
+      esDir ||
+      ["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(usuario.rol);
     const rutaRestringidaAdmin =
       (rutaActual.startsWith("/dashboard/finanzas") &&
         !(
           esDir &&
           (rutaActual.startsWith("/dashboard/finanzas/tesoreria") ||
-            rutaActual.startsWith("/dashboard/finanzas/cashea"))
-        )) ||
+            rutaActual.startsWith("/dashboard/finanzas/cashea") ||
+            rutaActual.startsWith("/dashboard/finanzas/utilidades") ||
+            rutaActual.startsWith("/dashboard/finanzas/prestamos") ||
+            rutaActual.startsWith("/dashboard/finanzas/estados-financieros") ||
+            rutaActual.startsWith("/dashboard/finanzas/fiscal") ||
+            rutaActual.startsWith("/dashboard/finanzas/nomina") ||
+            rutaActual.startsWith("/dashboard/finanzas/auditoria"))
+        ) &&
+        !(esVueltosPermitido && rutaActual.startsWith("/dashboard/finanzas/vueltos")) &&
+        !(esComisionesPermitido && rutaActual.startsWith("/dashboard/finanzas/comisiones"))) ||
       rutaActual.startsWith("/dashboard/usuarios") ||
       (rutaActual.startsWith("/dashboard/direccion") && !esDir) ||
       (rutaActual.startsWith("/dashboard/administracion") && !esDir) ||
@@ -317,15 +333,66 @@ export default function DisenoDashboard({
           visible: esAdmin || esDirector,
         },
         {
+          href: "/dashboard/finanzas/tesoreria",
+          etiqueta: "Tesorería y Divisas",
+          icono: <ArrowLeftRight className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/vueltos",
+          etiqueta: "Vueltos Pago Móvil",
+          icono: <Wallet className="w-4 h-4 shrink-0" />,
+          visible:
+            esAdmin ||
+            esDirector ||
+            ["ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(usuario.rol),
+        },
+        {
+          href: "/dashboard/finanzas/apertura",
+          etiqueta: "Apertura 01/12/2026",
+          icono: <RefreshCw className="w-4 h-4 shrink-0" />,
+          visible: esAdmin,
+        },
+        {
           href: "/dashboard/contabilidad",
           etiqueta: "Contabilidad y Balance",
           icono: <BarChart3 className="w-4 h-4 shrink-0" />,
           visible: esAdmin || esDirector,
         },
         {
-          href: "/dashboard/finanzas/tesoreria",
-          etiqueta: "Tesorería y Cambios",
-          icono: <Wallet className="w-4 h-4 shrink-0" />,
+          href: "/dashboard/finanzas/estados-financieros",
+          etiqueta: "Estados Financieros",
+          icono: <TrendingUp className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/prestamos",
+          etiqueta: "Préstamos",
+          icono: <CreditCard className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/utilidades",
+          etiqueta: "Reparto Utilidades",
+          icono: <Award className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/fiscal",
+          etiqueta: "Fiscal · SENIAT",
+          icono: <Receipt className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/nomina",
+          etiqueta: "Nómina y Laboral",
+          icono: <Users className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector,
+        },
+        {
+          href: "/dashboard/finanzas/auditoria",
+          etiqueta: "Auditoría Interna",
+          icono: <Shield className="w-4 h-4 shrink-0" />,
           visible: esAdmin || esDirector,
         },
         {
@@ -348,15 +415,22 @@ export default function DisenoDashboard({
         },
         {
           href: "/dashboard/finanzas/comisiones",
-          etiqueta: "Comisiones y Cierre",
+          etiqueta: esAdmin ? "Comisiones y Cierre" : "Mis Comisiones",
           icono: <BarChart3 className="w-4 h-4 shrink-0" />,
-          visible: esAdmin,
+          visible:
+            esAdmin ||
+            esDirector ||
+            ["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(usuario.rol),
         },
         {
-          href: "/dashboard/finanzas/apertura",
-          etiqueta: "Apertura 01/12",
-          icono: <RefreshCw className="w-4 h-4 shrink-0" />,
-          visible: esAdmin,
+          href: "/dashboard/cierre-diario",
+          etiqueta: "Cierre de Caja",
+          icono: <Receipt className="w-4 h-4 shrink-0" />,
+          visible:
+            esAdmin ||
+            esDirector ||
+            usuario.rol === "ENCARGADO_TIENDA" ||
+            usuario.rol === "LIDER",
         },
       ],
     },

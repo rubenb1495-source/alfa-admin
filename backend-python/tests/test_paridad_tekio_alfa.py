@@ -405,3 +405,38 @@ def test_compras_transito_financiamiento_mixto_y_recepcion(entorno):
     act2 = {a["codigo"]: a["saldo_usd"] for a in bal2["activos"]["detalle"]}
     assert act2["1.1.06"] == 0.0
     assert act2["1.1.04"] >= 300.0
+
+
+def test_reparto_utilidades_socios(entorno):
+    """Valida panel de utilidades y reparto proporcional con 3 socios iguales (33.33/33.33/33.34)."""
+    cliente: TestClient = entorno["cliente"]
+    inst1_id: int = entorno["inst1_id"]
+    hdr = _login_admin(cliente)
+
+    r_get = cliente.get("/api/contabilidad/utilidades", headers=hdr)
+    assert r_get.status_code == 200, r_get.text
+    assert "utilidad_disponible_usd" in r_get.json()
+
+    r_rep = cliente.post(
+        "/api/contabilidad/utilidades/repartir",
+        headers=hdr,
+        json={
+            "monto_total_usd": 300.0,
+            "instrumento_pago_id": inst1_id,
+            "descripcion": "Reparto prueba",
+            "socios": [
+                {"nombre": "Socio A", "porcentaje": 33.33},
+                {"nombre": "Socio B", "porcentaje": 33.33},
+                {"nombre": "Socio C", "porcentaje": 33.34},
+            ],
+        },
+    )
+    assert r_rep.status_code == 201, r_rep.text
+    rep = r_rep.json()
+    assert rep["monto_total_usd"] == 300.0
+    assert len(rep["desglose"]) == 3
+    assert round(sum(d["monto_usd"] for d in rep["desglose"]), 2) == 300.0
+
+    r_bal = cliente.get("/api/contabilidad/balance-general", headers=hdr)
+    assert r_bal.status_code == 200
+    assert r_bal.json()["ecuacion_cuadrada"] is True
