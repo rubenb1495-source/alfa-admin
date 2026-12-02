@@ -199,6 +199,36 @@ export default function PaginaAdministracionFinanzas() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const t = params.get("tab") as TabAdmin | null;
+    if (params.get("legacy") !== "1") {
+      if (t === "nomina") {
+        window.location.replace("/dashboard/laboral?tab=nomina");
+        return;
+      }
+      if (t === "fiscal") {
+        window.location.replace("/dashboard/fiscal");
+        return;
+      }
+      if (t === "auditoria") {
+        window.location.replace("/dashboard/auditoria");
+        return;
+      }
+      if (t === "activos") {
+        window.location.replace("/dashboard/finanzas/activos-fijos");
+        return;
+      }
+      if (t === "vueltos") {
+        window.location.replace("/dashboard/finanzas/vueltos");
+        return;
+      }
+      if (t === "conciliacion") {
+        window.location.replace("/dashboard/finanzas/conciliacion");
+        return;
+      }
+      if (!t || t === "pnl") {
+        window.location.replace("/dashboard/contable?tab=pnl");
+        return;
+      }
+    }
     const validos: TabAdmin[] = [
       "pnl",
       "vueltos",
