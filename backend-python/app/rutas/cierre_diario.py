@@ -291,11 +291,13 @@ def calcular_snapshot_cierre_diario(
     if sucursal_id is not None:
         pagos_dia = [p for p in pagos_dia if p.venta is not None and p.venta.sucursal_id == sucursal_id]
 
+    from app.servicios.instrumentos import es_instrumento_no_liquido
+
     recibido_map: dict[int, dict[str, Any]] = {}
     total_recibido_usd = Decimal("0")
     for p in pagos_dia:
         inst = p.instrumento
-        if inst is None:
+        if inst is None or es_instrumento_no_liquido(inst):
             continue
         if inst.id not in recibido_map:
             recibido_map[inst.id] = {

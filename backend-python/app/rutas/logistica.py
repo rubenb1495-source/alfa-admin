@@ -582,6 +582,9 @@ def contabilizar_compra_y_financiamiento(
                         status_code=status.HTTP_404_NOT_FOUND,
                         detail=f"Instrumento ID {pc.instrumento_id} no encontrado.",
                     )
+                from app.servicios.instrumentos import exigir_instrumento_liquido
+
+                exigir_instrumento_liquido(inst, "pagos de compras a proveedores")
                 monto_orig = (
                     (monto_p * tasa_bcv).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                     if inst.moneda == MonedaInstrumento.BS.value

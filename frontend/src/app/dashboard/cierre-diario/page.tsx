@@ -680,14 +680,12 @@ export default function PaginaCierreDiario() {
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <h3 className="font-bold text-sm text-[#000814] flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-[#003566]" />
-                    1. Recibido por Instrumento de Pago (sin egresos ni
-                    comisiones)
+                    1. Recibido Líquido por Instrumento de Pago (excluye Cashea financiado CxC, egresos y comisiones)
                   </h3>
                   {cierre.ventas_dia.cashea_cantidad > 0 && (
                     <span className="text-xs font-bold text-[#003566] bg-[#EDF3FA] px-2.5 py-0.5 rounded-full">
-                      Cashea: {cierre.ventas_dia.cashea_cantidad} · Inicial{" "}
-                      {formatearUsd(cierre.ventas_dia.cashea_inicial_usd)} |
-                      Financ.{" "}
+                      Financiado Cashea (CxC): {cierre.ventas_dia.cashea_cantidad} · Inicial líquida{" "}
+                      {formatearUsd(cierre.ventas_dia.cashea_inicial_usd)} | Financiado CxC{" "}
                       {formatearUsd(cierre.ventas_dia.cashea_financiado_usd)}
                     </span>
                   )}

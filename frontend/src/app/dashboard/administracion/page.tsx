@@ -28,6 +28,7 @@ import TarjetaRespaldoBD from "@/components/TarjetaRespaldoBD";
 import { usarSesion } from "@/contexto/SesionContexto";
 import {
   ErrorApi,
+  esInstrumentoLiquido,
   esRolAdministrativo,
   formatearBs,
   formatearUsd,
@@ -267,7 +268,7 @@ export default function PaginaAdministracionFinanzas() {
       setActivos(rAct);
       setContratos(rCon);
       setAuditoria(rAud);
-      setInstrumentos(rInst);
+      setInstrumentos(rInst.filter(esInstrumentoLiquido));
     } catch (err) {
       setError(
         err instanceof ErrorApi

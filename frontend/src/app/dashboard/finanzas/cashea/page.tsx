@@ -16,6 +16,7 @@ import { usarSesion } from "@/contexto/SesionContexto";
 import {
   ErrorApi,
   descargarPdfApi,
+  esInstrumentoLiquido,
   esRolAdministrativo,
   fechaHoyCaracas,
   formatearBs,
@@ -134,10 +135,11 @@ export default function PaginaFinanzasCashea() {
           ? solicitarApi<InstrumentoFinanciero[]>("/api/finanzas/instrumentos")
           : Promise.resolve([] as InstrumentoFinanciero[]),
       ]);
+      const instLiq = respInst.filter(esInstrumentoLiquido);
       setDatos(respCashea);
       setSucursales(respSuc);
-      setInstrumentos(respInst);
-      if (respInst[0] && !destinoId) setDestinoId(String(respInst[0].id));
+      setInstrumentos(instLiq);
+      if (instLiq[0] && !destinoId) setDestinoId(String(instLiq[0].id));
     } catch (err) {
       setError(
         err instanceof ErrorApi

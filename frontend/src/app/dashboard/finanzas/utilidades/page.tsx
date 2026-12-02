@@ -13,6 +13,7 @@ import {
 import { usarSesion } from "@/contexto/SesionContexto";
 import {
   ErrorApi,
+  esInstrumentoLiquido,
   esRolAdministrativo,
   fechaHoyCaracas,
   formatearUsd,
@@ -78,8 +79,9 @@ export default function PaginaRepartoUtilidades() {
         solicitarApi<PanelUtilidadesResp>("/api/contabilidad/utilidades"),
         solicitarApi<InstrumentoSimple[]>("/api/finanzas/instrumentos"),
       ]);
+      const instLiq = respInst.filter(esInstrumentoLiquido);
       setDatos(respU);
-      setInstrumentos(respInst);
+      setInstrumentos(instLiq);
       if (respU.socios && respU.socios.length > 0) {
         setSocios(
           respU.socios.map((s) => ({
@@ -88,8 +90,8 @@ export default function PaginaRepartoUtilidades() {
           }))
         );
       }
-      if (!instrumentoId && respInst.length > 0) {
-        setInstrumentoId(String(respInst[0].id));
+      if (!instrumentoId && instLiq.length > 0) {
+        setInstrumentoId(String(instLiq[0].id));
       }
     } catch (err) {
       setError(

@@ -229,6 +229,9 @@ def registrar_cobro_cashea(
     )
     if inst is None:
         raise HTTPException(status_code=404, detail="Cuenta bancaria / instrumento de destino no encontrado.")
+    from app.servicios.instrumentos import exigir_instrumento_liquido
+
+    exigir_instrumento_liquido(inst, "liquidación y depósito de Cashea")
 
     pendiente = max(Decimal("0"), _q2(Decimal(reg.cashea_neto_por_cobrar_usd or 0) - Decimal(reg.monto_cobrado_usd or 0)))
     monto_cobro = _q2(datos.monto_cobrado_usd) if datos.monto_cobrado_usd is not None else pendiente
@@ -283,13 +286,48 @@ def registrar_cobro_cashea(
     reg.pago_cobro_id = pago.id
     reg.referencia_cobro = datos.referencia.strip() or pago.referencia
 
+    from app.semilla_contabilidad import ejecutar_semilla_contabilidad
+
+    ejecutar_semilla_contabilidad(bd)
+
+    cxc_cancelado_usd = monto_cobro
     if reg.cxc_id is not None:
         cxc = bd.query(CuentaPorCobrar).filter(CuentaPorCobrar.id == reg.cxc_id).first()
         if cxc is not None:
-            cxc.saldo_pendiente_usd = max(Decimal("0"), _q2(Decimal(cxc.saldo_pendiente_usd or 0) - monto_cobro))
-            if cxc.saldo_pendiente_usd <= Decimal("0.01"):
+            if reg.estado == "COBRADO":
+                # Al completar la liquidación, cancela el 100% pendiente de CxC Cashea (1.1.07)
+                cxc_cancelado_usd = _q2(Decimal(cxc.saldo_pendiente_usd or 0))
                 cxc.saldo_pendiente_usd = Decimal("0")
                 cxc.estado = EstadoCuentaPorCobrar.PAGADA.value
+            else:
+                cxc.saldo_pendiente_usd = max(Decimal("0"), _q2(Decimal(cxc.saldo_pendiente_usd or 0) - monto_cobro))
+                if cxc.saldo_pendiente_usd <= Decimal("0.01"):
+                    cxc.saldo_pendiente_usd = Decimal("0")
+                    cxc.estado = EstadoCuentaPorCobrar.PAGADA.value
+
+    lineas_cobro: list[dict[str, Any]] = [
+        {"cuenta_codigo": "1.1.01", "debe_usd": monto_cobro, "haber_usd": 0, "nota": f"Depósito neto Cashea en {inst.nombre}"},
+        {"cuenta_codigo": "1.1.07", "debe_usd": 0, "haber_usd": cxc_cancelado_usd, "nota": f"Cancelación CxC Cashea {reg.numero_nota}"},
+    ]
+    descuento_cashea = _q2(cxc_cancelado_usd - monto_cobro)
+    if descuento_cashea > Decimal("0"):
+        lineas_cobro.append(
+            {
+                "cuenta_codigo": "8.1.01",
+                "debe_usd": descuento_cashea,
+                "haber_usd": 0,
+                "nota": f"Comisiones / cargos reales Cashea {reg.numero_nota}",
+            }
+        )
+    elif descuento_cashea < Decimal("0"):
+        lineas_cobro.append(
+            {
+                "cuenta_codigo": "4.2.01",
+                "debe_usd": 0,
+                "haber_usd": abs(descuento_cashea),
+                "nota": f"Excedente liquidación Cashea {reg.numero_nota}",
+            }
+        )
 
     asiento = crear_asiento_contable(
         bd=bd,
@@ -298,10 +336,7 @@ def registrar_cobro_cashea(
         descripcion=f"Cobro Depósito Cashea · Nota {reg.numero_nota} ({inst.nombre})",
         origen_tipo="COBRO_CASHEA",
         origen_id=reg.id,
-        lineas=[
-            {"cuenta_codigo": "1.1.01", "debe_usd": monto_cobro, "haber_usd": 0, "nota": f"Depósito en {inst.nombre}"},
-            {"cuenta_codigo": "1.1.02", "debe_usd": 0, "haber_usd": monto_cobro, "nota": f"Cancelación CxC Cashea {reg.numero_nota}"},
-        ],
+        lineas=lineas_cobro,
     )
     bd.commit()
 
@@ -654,6 +689,11 @@ def confirmar_liquidacion_cashea_lote(
     )
     if inst is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instrumento destino no encontrado.")
+    from app.semilla_contabilidad import ejecutar_semilla_contabilidad
+    from app.servicios.instrumentos import exigir_instrumento_liquido
+
+    exigir_instrumento_liquido(inst, "liquidación en lote de Cashea")
+    ejecutar_semilla_contabilidad(bd)
 
     fecha_op = datos.fecha_deposito or obtener_fecha_hoy()
     tasa = bd.query(TasaDiaria).filter(TasaDiaria.fecha == fecha_op).first() or bd.query(TasaDiaria).order_by(TasaDiaria.fecha.desc()).first()
@@ -677,14 +717,17 @@ def confirmar_liquidacion_cashea_lote(
         reg.instrumento_cobro_id = inst.id
         reg.referencia_cobro = datos.referencia_bancaria.strip() or f"LOTE-CASHEA-{fecha_op.isoformat()}"
 
+        saldo_cxc_bruto = _q2(Decimal(reg.monto_financiado_usd or 0))
         if reg.cxc_id is not None:
             cxc = bd.query(CuentaPorCobrar).filter(CuentaPorCobrar.id == reg.cxc_id).first()
             if cxc is not None:
+                if Decimal(cxc.saldo_pendiente_usd or 0) > Decimal("0"):
+                    saldo_cxc_bruto = _q2(Decimal(cxc.saldo_pendiente_usd or 0))
                 cxc.saldo_pendiente_usd = Decimal("0")
                 cxc.estado = EstadoCuentaPorCobrar.PAGADA.value
 
         total_pagado += pagado
-        total_cxc_cancelado += pendiente
+        total_cxc_cancelado += saldo_cxc_bruto
         notas_conciliadas += 1
         notas_lista.append(reg.numero_nota)
 
@@ -717,11 +760,11 @@ def confirmar_liquidacion_cashea_lote(
 
     lineas_asiento: list[dict[str, Any]] = [
         {"cuenta_codigo": "1.1.01", "debe_usd": total_pagado, "haber_usd": 0, "nota": f"Depósito lote Cashea en {inst.nombre}"},
-        {"cuenta_codigo": "1.1.02", "debe_usd": 0, "haber_usd": total_cxc_cancelado, "nota": f"Cancelación CxC Cashea ({notas_conciliadas} notas)"},
+        {"cuenta_codigo": "1.1.07", "debe_usd": 0, "haber_usd": total_cxc_cancelado, "nota": f"Cancelación 100% CxC Cashea ({notas_conciliadas} notas)"},
     ]
     diff = _q2(total_cxc_cancelado - total_pagado)
     if diff > Decimal("0"):
-        lineas_asiento.append({"cuenta_codigo": "8.1.01", "debe_usd": diff, "haber_usd": 0, "nota": "Ajuste diferencial liquidación Cashea"})
+        lineas_asiento.append({"cuenta_codigo": "8.1.01", "debe_usd": diff, "haber_usd": 0, "nota": "Comisiones / cargos reales liquidación Cashea"})
     elif diff < Decimal("0"):
         lineas_asiento.append({"cuenta_codigo": "4.2.01", "debe_usd": 0, "haber_usd": abs(diff), "nota": "Excedente liquidación Cashea"})
 

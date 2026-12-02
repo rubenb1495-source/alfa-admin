@@ -19,7 +19,7 @@ import ModalCargaMasiva, {
   type TipoCargaMasiva,
 } from "@/components/ModalCargaMasiva";
 import PanelRequisicionesRepuestos from "@/components/PanelRequisicionesRepuestos";
-import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
+import { ErrorApi, esInstrumentoLiquido, formatearUsd, solicitarApi } from "@/servicios/api";
 import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
 
@@ -146,7 +146,7 @@ export default function PaginaComprasIngresos() {
       setIngresos(respIng);
       setSucursales(respSuc);
       setCatalogo(respCat.elementos);
-      setInstrumentos(respInst);
+      setInstrumentos(respInst.filter(esInstrumentoLiquido));
       setPrestamosActivos(respPres.filter((p) => !p.estado || p.estado === "ACTIVO"));
       if (!almacenDestinoId && respSuc.length > 0) {
         setAlmacenDestinoId(String(respSuc[0].id));

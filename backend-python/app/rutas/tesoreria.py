@@ -37,14 +37,9 @@ INSTRUMENTOS_NO_LIQUIDOS = {
 
 
 def _validar_instrumento_liquido(inst: InstrumentoFinanciero, etiqueta: str) -> None:
-    if inst.nombre.strip().lower() in INSTRUMENTOS_NO_LIQUIDOS:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"El instrumento de {etiqueta} '{inst.nombre}' no es un instrumento líquido "
-                "y no puede usarse en traslados ni cambios de divisas."
-            ),
-        )
+    from app.servicios.instrumentos import exigir_instrumento_liquido
+
+    exigir_instrumento_liquido(inst, f"traslados o cambios de divisas ({etiqueta})")
 
 
 def _q2(valor: Decimal) -> Decimal:

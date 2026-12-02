@@ -312,7 +312,8 @@ def calcular_saldos_cajas_y_movimientos(
                 }
             )
         elif p.tipo_movimiento == TipoMovimientoPago.INGRESO.value:
-            ingresos_totales_usd += monto_usd
+            if _es_liquidez(inst_nom):
+                ingresos_totales_usd += monto_usd
         elif p.tipo_movimiento == TipoMovimientoPago.EGRESO.value:
             egresos_totales_usd += monto_usd
             cat_key = _clasificar_egreso(p)
@@ -416,7 +417,9 @@ def calcular_saldos_cajas_y_movimientos(
                     "egresos_usd": Decimal("0"),
                 }
             if p.tipo_movimiento == TipoMovimientoPago.INGRESO.value:
-                comp_map[clave_sede]["ingresos_usd"] += _q2(p.usd_nominal)
+                inst_n = p.instrumento.nombre if p.instrumento else ""
+                if _es_liquidez(inst_n):
+                    comp_map[clave_sede]["ingresos_usd"] += _q2(p.usd_nominal)
             elif p.tipo_movimiento == TipoMovimientoPago.EGRESO.value:
                 comp_map[clave_sede]["egresos_usd"] += _q2(p.usd_nominal)
 
@@ -683,7 +686,7 @@ def generar_mensaje_whatsapp_cierre(
     ]
     if v["cashea_cantidad"] > 0:
         lineas.append(
-            f"• Cashea: {v['cashea_cantidad']} · Inicial {_usd(v['cashea_inicial_usd'])} · Financiado {_usd(v['cashea_financiado_usd'])}"
+            f"• 🟣 Financiado Cashea (CxC): {v['cashea_cantidad']} ventas · Inicial líquida {_usd(v['cashea_inicial_usd'])} · Financiado CxC {_usd(v['cashea_financiado_usd'])}"
         )
 
     lineas.append("")

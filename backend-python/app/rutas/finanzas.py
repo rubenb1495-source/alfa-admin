@@ -82,12 +82,15 @@ def listar_instrumentos(
                 p.monto_moneda_origen * signo
             )
 
+    from app.servicios.instrumentos import es_instrumento_liquido
+
     return [
         {
             "id": i.id,
             "nombre": i.nombre,
             "moneda": i.moneda,
             "tipo_precio": i.tipo_precio,
+            "es_liquido": es_instrumento_liquido(i),
             "tipo_instrumento": i.tipo_instrumento or "",
             "cuenta_contable": i.cuenta_contable or "",
             "sucursal_id": i.sucursal_id,
@@ -1457,6 +1460,9 @@ def crear_liquidacion_comisiones(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="El instrumento financiero seleccionado no existe o está inactivo.",
             )
+        from app.servicios.instrumentos import exigir_instrumento_liquido
+
+        exigir_instrumento_liquido(instrumento, "liquidación y pago de comisiones")
     else:
         # Compatibilidad si se envía solo metodo_pago (ej. PAGO_MOVIL / ZELLE / EFECTIVO_USD)
         metodo_up = (datos.metodo_pago or "").strip().upper()

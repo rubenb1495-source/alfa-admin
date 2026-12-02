@@ -232,3 +232,17 @@ export function formatearPorcentaje(valor: number | null | undefined): string {
     maximumFractionDigits: 2,
   })}%`;
 }
+
+export function esInstrumentoLiquido(inst: {
+  nombre?: string | null;
+  es_liquido?: boolean;
+}): boolean {
+  if (inst.es_liquido === false) return false;
+  const n = (inst.nombre || "").trim().toLowerCase();
+  return (
+    !n.includes("cashea") &&
+    !n.includes("cuenta por cobrar") &&
+    !n.includes("cxc") &&
+    !n.includes("equipo como parte de pago")
+  );
+}

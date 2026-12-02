@@ -1117,17 +1117,14 @@ def crear_venta(
     if calc["total_cashea_usd"] > 0:
         from app.modelos_finanzas import VentaCasheaFinanzas
 
-        saldo_neto_cashea = (
-            cashea_calc["cashea_neto_por_cobrar_usd"]
-            if cashea_calc is not None
-            else calc["total_cashea_usd"]
-        )
+        # Doble momento contable: CxC Cashea nace por el 100% financiado al emitir la venta.
+        # Las comisiones/cargos reales de Cashea se reconocen en el Momento 2 (liquidación).
         cxc_cashea = CuentaPorCobrar(
             venta_id=venta.id,
             tipo=TipoCuentaPorCobrar.CASHEA.value,
             cliente_id=datos.cliente_id,
             monto_original_usd=calc["total_cashea_usd"],
-            saldo_pendiente_usd=saldo_neto_cashea,
+            saldo_pendiente_usd=calc["total_cashea_usd"],
             estado=EstadoCuentaPorCobrar.PENDIENTE.value,
         )
         bd.add(cxc_cashea)
@@ -1228,29 +1225,62 @@ def crear_venta(
         asegurar_cuenta_vueltos_por_pagar(bd)
 
     # Asiento contable automático de la venta (Ingresos, COGS e impacto de comisiones)
+    # Doble momento Cashea:
+    # - Momento 1 (emisión venta): Debe 1.1.01 (solo inicial líquida) + Debe 1.1.07 CxC Cashea (100% financiado)
+    #   / Haber 4.1.01 Ingresos por Ventas (NO se registran gastos de comisiones Cashea todavía).
+    from app.semilla_contabilidad import ejecutar_semilla_contabilidad
     from app.servicios.contabilidad import crear_asiento_contable
+    from app.servicios.instrumentos import es_instrumento_liquido
+
+    ejecutar_semilla_contabilidad(bd)
+
+    cxc_cashea_usd = Decimal(calc["total_cashea_usd"] or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    saldo_cxc_usd = (
+        Decimal(calc["falta_usd_promo"] or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if calc["estado"] == EstadoVenta.CON_SALDO.value
+        else Decimal("0")
+    )
+    if cxc_cashea_usd > Decimal("0"):
+        inicial_liquida_usd = sum(
+            (Decimal(p["usd_nominal"] or 0) for p in calc["pagos"] if es_instrumento_liquido(p["instrumento"])),
+            Decimal("0"),
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cobrado_liquido_usd = max(Decimal("0"), inicial_liquida_usd - vuelto_pm_usd)
+        total_vta_contable = (cobrado_liquido_usd + cxc_cashea_usd + saldo_cxc_usd).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    else:
+        total_vta_contable = Decimal(calc["total_promo_usd"] or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cobrado_liquido_usd = max(Decimal("0"), total_vta_contable - saldo_cxc_usd)
 
     total_vta_usd = Decimal(calc["total_promo_usd"] or 0)
-    saldo_cxc_usd = Decimal(calc["falta_usd_promo"] or 0) if calc["estado"] == EstadoVenta.CON_SALDO.value else Decimal("0")
-    cobrado_usd = max(Decimal("0"), total_vta_usd - saldo_cxc_usd)
     lineas_vta: list[dict[str, Any]] = []
-    if cobrado_usd + vuelto_pm_usd > 0:
+    if cobrado_liquido_usd + vuelto_pm_usd > 0:
         lineas_vta.append(
             {
                 "cuenta_codigo": "1.1.01",
-                "debe_usd": (cobrado_usd + vuelto_pm_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                "debe_usd": (cobrado_liquido_usd + vuelto_pm_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
                 "haber_usd": Decimal("0"),
                 "nota": (
                     f"Cobro bruto {numero_venta} (incl. vuelto PM ${vuelto_pm_usd})"
                     if vuelto_pm_usd > 0
-                    else f"Cobro {numero_venta}"
+                    else (f"Inicial líquida Cashea {numero_venta}" if cxc_cashea_usd > 0 else f"Cobro {numero_venta}")
                 ),
             }
         )
+    if cxc_cashea_usd > 0:
+        lineas_vta.append(
+            {
+                "cuenta_codigo": "1.1.07",
+                "debe_usd": cxc_cashea_usd,
+                "haber_usd": Decimal("0"),
+                "nota": f"CxC Cashea financiado 100% {numero_venta}",
+            }
+        )
     if saldo_cxc_usd > 0:
-        lineas_vta.append({"cuenta_codigo": "1.1.02", "debe_usd": saldo_cxc_usd, "haber_usd": Decimal("0"), "nota": f"CxC {numero_venta}"})
-    if total_vta_usd > 0:
-        lineas_vta.append({"cuenta_codigo": "4.1.01", "debe_usd": Decimal("0"), "haber_usd": total_vta_usd, "nota": f"Ingreso {numero_venta}"})
+        lineas_vta.append({"cuenta_codigo": "1.1.02", "debe_usd": saldo_cxc_usd, "haber_usd": Decimal("0"), "nota": f"CxC Cliente {numero_venta}"})
+    if total_vta_contable > 0:
+        lineas_vta.append({"cuenta_codigo": "4.1.01", "debe_usd": Decimal("0"), "haber_usd": total_vta_contable, "nota": f"Ingreso {numero_venta}"})
     if vuelto_pm_usd > 0:
         lineas_vta.append(
             {
@@ -1286,36 +1316,8 @@ def crear_venta(
                 lineas_vta.append({"cuenta_codigo": "6.1.01", "debe_usd": com_usd, "haber_usd": Decimal("0"), "nota": f"Comisión {asesor_v.nombre}"})
                 lineas_vta.append({"cuenta_codigo": "2.1.02", "debe_usd": Decimal("0"), "haber_usd": com_usd, "nota": f"Comisión por pagar {numero_venta}"})
 
-    # Comisiones e Impuestos de Cashea (8.1.01 Comisiones + 9.1.01 Impuestos vs 1.1.02 CxC Cashea)
-    if cashea_calc is not None and cashea_calc["cashea_total_cargos_usd"] > 0:
-        com_cashea = cashea_calc["cashea_comision_venta_usd"] + cashea_calc["cashea_comision_financiado_usd"]
-        imp_cashea = cashea_calc["cashea_iva_usd"] + cashea_calc["cashea_islr_usd"]
-        if com_cashea > 0:
-            lineas_vta.append(
-                {
-                    "cuenta_codigo": "8.1.01",
-                    "debe_usd": com_cashea,
-                    "haber_usd": Decimal("0"),
-                    "nota": f"Comisiones Cashea (4%+4%) {numero_venta}",
-                }
-            )
-        if imp_cashea > 0:
-            lineas_vta.append(
-                {
-                    "cuenta_codigo": "9.1.01",
-                    "debe_usd": imp_cashea,
-                    "haber_usd": Decimal("0"),
-                    "nota": f"IVA 16% + ISLR 2% Cashea {numero_venta}",
-                }
-            )
-        lineas_vta.append(
-            {
-                "cuenta_codigo": "1.1.02",
-                "debe_usd": Decimal("0"),
-                "haber_usd": cashea_calc["cashea_total_cargos_usd"],
-                "nota": f"Descuento cargos Cashea sobre CxC {numero_venta}",
-            }
-        )
+    # Nota: En ventas con Cashea, los gastos/comisiones reales de Cashea NO se contabilizan al emitir
+    # la venta (Momento 1), sino al liquidar / conciliar la orden en el módulo Cashea (Momento 2).
 
     if len(lineas_vta) >= 2:
         crear_asiento_contable(

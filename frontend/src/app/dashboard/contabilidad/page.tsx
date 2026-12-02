@@ -15,6 +15,7 @@ import {
 import { usarSesion } from "@/contexto/SesionContexto";
 import {
   ErrorApi,
+  esInstrumentoLiquido,
   esRolAdministrativo,
   formatearUsd,
   solicitarApi,
@@ -184,9 +185,10 @@ export default function PaginaContabilidad() {
       setRentab(rRen);
       setPrestamos(rPre);
       setPlan(rPlan);
+      const instLiq = rInst.filter(esInstrumentoLiquido);
       setAsientos(rAsi);
-      setInstrumentos(rInst);
-      if (!instPrestId && rInst.length > 0) setInstPrestId(String(rInst[0].id));
+      setInstrumentos(instLiq);
+      if (!instPrestId && instLiq.length > 0) setInstPrestId(String(instLiq[0].id));
     } catch (err) {
       setError(
         err instanceof ErrorApi

@@ -139,6 +139,9 @@ def _descontar_en_tesoreria(
     )
     if inst is None:
         raise HTTPException(status_code=404, detail="Instrumento financiero no encontrado.")
+    from app.servicios.instrumentos import exigir_instrumento_liquido
+
+    exigir_instrumento_liquido(inst, "egresos, gastos, compras o nómina")
 
     tasa_bcv = _tasa_bcv_fecha(bd, fecha_op)
     monto_origen = _q2(monto_usd * tasa_bcv) if inst.moneda == MonedaInstrumento.BS.value else _q2(monto_usd)
@@ -1228,6 +1231,9 @@ def registrar_pago_rapido_nomina(
     )
     if inst is None:
         raise HTTPException(status_code=404, detail="Instrumento bancario no encontrado.")
+    from app.servicios.instrumentos import exigir_instrumento_liquido
+
+    exigir_instrumento_liquido(inst, "pagos de nómina, adelantos o préstamos al personal")
 
     if datos.monto_usd is not None:
         monto_bruto = _q2(datos.monto_usd)
