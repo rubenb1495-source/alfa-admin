@@ -452,6 +452,8 @@ def serializar_caso(caso: CasoPostventa, hoy_date) -> dict[str, Any]:
 def listar_casos(
     tipo: TipoCasoPostventa | None = Query(default=None),
     estado: EstadoCasoPostventa | None = Query(default=None),
+    grupo_estado: str | None = Query(default=None),  # PENDIENTES | ENTREGADAS
+    sucursal_id: int | None = Query(default=None),
     busqueda: str | None = Query(default=None),
     _usuario: Usuario = Depends(obtener_usuario_actual),
     bd: Session = Depends(obtener_bd),
@@ -467,6 +469,14 @@ def listar_casos(
         consulta = consulta.filter(CasoPostventa.tipo == tipo.value)
     if estado is not None:
         consulta = consulta.filter(CasoPostventa.estado == estado.value)
+    if grupo_estado:
+        g = grupo_estado.strip().upper()
+        if g == "ENTREGADAS":
+            consulta = consulta.filter(CasoPostventa.estado == EstadoCasoPostventa.ENTREGADO.value)
+        elif g == "PENDIENTES":
+            consulta = consulta.filter(CasoPostventa.estado != EstadoCasoPostventa.ENTREGADO.value)
+    if sucursal_id is not None:
+        consulta = consulta.filter(CasoPostventa.sucursal_id == sucursal_id)
     if busqueda and busqueda.strip():
         txt = busqueda.strip()
         consulta = consulta.filter(

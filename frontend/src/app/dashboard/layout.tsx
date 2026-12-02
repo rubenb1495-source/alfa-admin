@@ -185,6 +185,30 @@ export default function DisenoDashboard({
           icono: <BarChart3 className="w-4 h-4 shrink-0" />,
           visible: esAdmin || esDirector || esLiderVentas,
         },
+        {
+          href: "/dashboard/lider",
+          etiqueta: "Panel Líder de Ventas",
+          icono: <Award className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector || esLiderVentas,
+        },
+        {
+          href: "/dashboard/lider/cierre-diario",
+          etiqueta: "Cierre Diario Comercial",
+          icono: <ClipboardList className="w-4 h-4 shrink-0" />,
+          visible: esAdmin || esDirector || esLiderVentas,
+        },
+        {
+          href: "/dashboard/lider/demanda",
+          etiqueta: "Demanda sin Stock",
+          icono: <AlertTriangle className="w-4 h-4 shrink-0" />,
+          visible:
+            esAdmin ||
+            esDirector ||
+            esLiderVentas ||
+            usuario.rol === "ASESORA" ||
+            usuario.rol === "ENCARGADO_TIENDA" ||
+            usuario.rol === "LIDER",
+        },
       ],
     },
     {

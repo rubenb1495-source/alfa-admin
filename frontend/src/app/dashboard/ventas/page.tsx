@@ -144,13 +144,21 @@ export default function PaginaHistorialVentas() {
           </p>
         </div>
 
-        <Link
-          href="/dashboard/ventas/nueva"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold"
-        >
-          <Plus className="w-4 h-4" />
-          Nueva venta POS
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/lider/demanda"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold"
+          >
+            Pedido sin Stock
+          </Link>
+          <Link
+            href="/dashboard/ventas/nueva"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold"
+          >
+            <Plus className="w-4 h-4" />
+            Nueva venta POS
+          </Link>
+        </div>
       </div>
 
       {/* Pestañas: Historial vs Apartados y Cobros Pendientes */}
