@@ -100,6 +100,8 @@ class Usuario(Base):
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
     ultimo_acceso_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fecha_ingreso: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fecha_egreso: Mapped[date | None] = mapped_column(Date, nullable=True)
+    horas_jornada_diaria: Mapped[Decimal] = mapped_column(Numeric(4, 2), default=Decimal("8.00"), nullable=False)
     cargo: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     salario_base_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
     bono_alimentacion_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)

@@ -138,6 +138,7 @@ def test_nuevo_ingreso_quincena_bloqueo_deudas_pdf_y_ficha_integral(entorno):
             "sucursal_id": datos["suc_id"],
             "cargo": "Asesor Comercial",
             "categoria_laboral": "ASESOR",
+            "fecha_ingreso": "2026-11-01",
             "salario_base_usd": 300,
             "bono_alimentacion_usd": 40,
             "bonos_fijos_usd": 60,
@@ -178,7 +179,7 @@ def test_nuevo_ingreso_quincena_bloqueo_deudas_pdf_y_ficha_integral(entorno):
     assert r_pdf.headers.get("content-type", "").startswith("application/pdf")
     assert r_pdf.content.startswith(b"%PDF")
 
-    # 4. Segundo intento en misma quincena -> 409 Conflict (bloqueo anti-doble pago)
+    # 4. Segundo intento en misma quincena -> 400 Bad Request (bloqueo anti-doble pago)
     r_dup = cliente.post(
         "/api/admin/nominas/pago-rapido",
         headers=headers,
@@ -190,7 +191,7 @@ def test_nuevo_ingreso_quincena_bloqueo_deudas_pdf_y_ficha_integral(entorno):
             "quincena": "2026-12-Q1",
         },
     )
-    assert r_dup.status_code == 409, r_dup.text
+    assert r_dup.status_code == 400, r_dup.text
 
     # 5. Registrar préstamo personal y verificar /deudas-empleados
     r_pre = cliente.post(

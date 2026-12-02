@@ -31,6 +31,8 @@ export interface DatosInicialesPersonal {
   cargo?: string;
   categoria_laboral?: string;
   fecha_ingreso?: string | null;
+  fecha_egreso?: string | null;
+  horas_jornada_diaria?: number;
   salario_base_usd?: number;
   bono_alimentacion_usd?: number;
   bonos_fijos_usd?: number;
@@ -96,6 +98,8 @@ export default function ModalNuevoIngresoPersonal({
   const [cargo, setCargo] = useState("");
   const [categoriaLaboral, setCategoriaLaboral] = useState("ASESOR");
   const [fechaIngreso, setFechaIngreso] = useState(fechaHoyCaracas());
+  const [fechaEgreso, setFechaEgreso] = useState("");
+  const [horasJornada, setHorasJornada] = useState("8");
   const [salarioBase, setSalarioBase] = useState("0");
   const [bonoAlim, setBonoAlim] = useState("0");
   const [bonosFijos, setBonosFijos] = useState("0");
@@ -133,6 +137,8 @@ export default function ModalNuevoIngresoPersonal({
     setCargo(d?.cargo || "");
     setCategoriaLaboral(d?.categoria_laboral || "ASESOR");
     setFechaIngreso(d?.fecha_ingreso || fechaHoyCaracas());
+    setFechaEgreso(d?.fecha_egreso || "");
+    setHorasJornada(String(d?.horas_jornada_diaria ?? 8));
     setSalarioBase(String(d?.salario_base_usd ?? 0));
     setBonoAlim(String(d?.bono_alimentacion_usd ?? 0));
     setBonosFijos(String(d?.bonos_fijos_usd ?? 0));
@@ -185,6 +191,8 @@ export default function ModalNuevoIngresoPersonal({
         cargo: cargo.trim(),
         categoria_laboral: categoriaLaboral,
         fecha_ingreso: fechaIngreso || null,
+        fecha_egreso: fechaEgreso || null,
+        horas_jornada_diaria: Number(horasJornada) || 8,
         salario_base_usd: Number(salarioBase) || 0,
         bono_alimentacion_usd: Number(bonoAlim) || 0,
         bonos_fijos_usd: Number(bonosFijos) || 0,
@@ -433,6 +441,27 @@ export default function ModalNuevoIngresoPersonal({
                   type="date"
                   value={fechaIngreso}
                   onChange={(e) => setFechaIngreso(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Fecha de Egreso (opcional)</label>
+                <input
+                  type="date"
+                  value={fechaEgreso}
+                  onChange={(e) => setFechaEgreso(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Horas Jornada Diaria</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="24"
+                  step="0.5"
+                  value={horasJornada}
+                  onChange={(e) => setHorasJornada(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
                 />
               </div>

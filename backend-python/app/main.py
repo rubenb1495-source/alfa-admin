@@ -223,6 +223,8 @@ def asegurar_columnas_compatibles() -> None:
             ("google_sub", "VARCHAR(255) NULL"),
             ("ultimo_acceso_en", "TIMESTAMP NULL"),
             ("fecha_ingreso", "DATE NULL"),
+            ("fecha_egreso", "DATE NULL"),
+            ("horas_jornada_diaria", "NUMERIC(4, 2) NOT NULL DEFAULT 8.00"),
             ("cargo", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("salario_base_usd", "NUMERIC(12, 2) NOT NULL DEFAULT 0"),
             ("bono_alimentacion_usd", "NUMERIC(12, 2) NOT NULL DEFAULT 0"),

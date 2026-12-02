@@ -28,6 +28,7 @@ from app.modelos_admin import (
     FacturaGastoFiscal,
     Nomina,
     NominaDetalle,
+    NominaNovedadQuincena,
     ObligacionLegal,
     PrestamoPersonal,
     RetencionFiscal,
@@ -53,6 +54,7 @@ from app.rutas.tasas import obtener_fecha_hoy
 from app.seguridad import requerir_admin, requerir_direccion_lectura
 from app.servicios.contabilidad import crear_asiento_contable
 from app.servicios.limpieza_simulacion import limpiar_datos_simulacion
+from app.servicios.nomina_calculo import calcular_nomina_quincena
 
 
 enrutador = APIRouter(prefix="/api/admin", tags=["Departamento de Administración y Finanzas"])
@@ -81,8 +83,8 @@ def _cuenta_gasto_por_categoria(categoria: str, descripcion: str = "") -> str:
     return "7.3.02"
 
 
-def _q2(valor: Decimal) -> Decimal:
-    return valor.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+def _q2(valor: Decimal | float | int | str) -> Decimal:
+    return Decimal(str(valor or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _r2(valor: Decimal) -> float:
@@ -1141,7 +1143,7 @@ def pagar_nomina(
 
 class NominaPagoRapidoEntrada(BaseModel):
     usuario_id: int
-    tipo_pago: Literal["QUINCENA", "ADELANTO", "PRESTAMO"] = "QUINCENA"
+    tipo_pago: Literal["QUINCENA", "ADELANTO", "ADELANTO_SUELDO", "PRESTAMO"] = "QUINCENA"
     monto_usd: Decimal | None = Field(default=None, gt=Decimal("0"))
     descuento_deuda_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     instrumento_id: int
@@ -1149,6 +1151,13 @@ class NominaPagoRapidoEntrada(BaseModel):
     fecha_pago: date | None = None
     quincena: str | None = Field(default=None, max_length=12)  # Ej: 2026-12-Q1 o 2026-12-Q2
     permitir_excedente: bool = False
+    dias_laborados_prorrateo: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("15"))
+    dias_extras: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    factor_dia_extra: Decimal = Field(default=Decimal("1.00"), ge=Decimal("0"))
+    horas_extras: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    factor_hora_extra: Decimal = Field(default=Decimal("1.50"), ge=Decimal("0"))
+    dias_no_trabajados: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    detalle_novedades: str = Field(default="", max_length=600)
     notas: str = Field(default="", max_length=500)
 
 
@@ -1188,6 +1197,13 @@ def _calcular_estado_quincena_empleado(
     emp: Usuario,
     quincena: str | None = None,
     fecha_ref: date | None = None,
+    dias_laborados_override: Decimal | None = None,
+    dias_extras: Decimal = Decimal("0.00"),
+    factor_dia_extra: Decimal = Decimal("1.00"),
+    horas_extras: Decimal = Decimal("0.00"),
+    factor_hora_extra: Decimal = Decimal("1.50"),
+    dias_no_trabajados: Decimal = Decimal("0.00"),
+    descuento_adelantos_usd: Decimal = Decimal("0.00"),
 ) -> dict[str, Any]:
     ref = fecha_ref or obtener_fecha_hoy()
     cod_q, f_ini, f_fin, etiqueta_q = _parsear_quincena(quincena, ref)
@@ -1195,7 +1211,8 @@ def _calcular_estado_quincena_empleado(
     sal = Decimal(emp.salario_base_usd or 0)
     alim = Decimal(emp.bono_alimentacion_usd or 0)
     fijos = Decimal(emp.bonos_fijos_usd or 0)
-    quincena_base = _q2((sal + alim + fijos) / Decimal("2"))
+    sueldo_mensual = _q2(sal + alim + fijos)
+    jornada = Decimal(getattr(emp, "horas_jornada_diaria", None) or Decimal("8.00"))
 
     detalles_q = (
         bd.query(NominaDetalle)
@@ -1212,10 +1229,65 @@ def _calcular_estado_quincena_empleado(
     )
     pagado_q = _q2(
         sum(
-            (Decimal(d.salario_periodo_usd or 0) + Decimal(d.cestaticket_usd or 0) + Decimal(d.bonos_extras_usd or 0) for d in detalles_q),
+            (Decimal(d.neto_pagar_usd or 0) for d in detalles_q),
             Decimal("0"),
         )
     )
+
+    # Si ya existe una novedad guardada para esta quincena y no se pasaron overrides manuales,
+    # usamos su neto calculado para determinar si la quincena ya se cubrió al 100%.
+    ultima_nov = (
+        bd.query(NominaNovedadQuincena)
+        .filter(
+            NominaNovedadQuincena.usuario_id == emp.id,
+            NominaNovedadQuincena.quincena == cod_q,
+        )
+        .order_by(NominaNovedadQuincena.id.desc())
+        .first()
+    )
+    hay_inputs_novedad = any(
+        [
+            dias_laborados_override is not None,
+            dias_extras > Decimal("0"),
+            horas_extras > Decimal("0"),
+            dias_no_trabajados > Decimal("0"),
+            descuento_adelantos_usd > Decimal("0"),
+        ]
+    )
+    if ultima_nov and not hay_inputs_novedad:
+        calc = calcular_nomina_quincena(
+            sueldo_base_mensual=sueldo_mensual,
+            fecha_inicio_q=f_ini,
+            fecha_fin_q=f_fin,
+            fecha_ingreso=emp.fecha_ingreso,
+            fecha_egreso=getattr(emp, "fecha_egreso", None),
+            horas_jornada_diaria=jornada,
+            dias_laborados_override=Decimal(ultima_nov.dias_laborados_prorrateo),
+            dias_extras=Decimal(ultima_nov.dias_extras),
+            factor_dia_extra=Decimal(ultima_nov.factor_dia_extra),
+            horas_extras=Decimal(ultima_nov.horas_extras),
+            factor_hora_extra=Decimal(ultima_nov.factor_hora_extra),
+            dias_no_trabajados=Decimal(ultima_nov.dias_no_trabajados),
+            descuento_adelantos_usd=Decimal(ultima_nov.monto_descuento_adelantos_usd),
+            total_pagado_quincena_usd=pagado_q,
+        )
+    else:
+        calc = calcular_nomina_quincena(
+            sueldo_base_mensual=sueldo_mensual,
+            fecha_inicio_q=f_ini,
+            fecha_fin_q=f_fin,
+            fecha_ingreso=emp.fecha_ingreso,
+            fecha_egreso=getattr(emp, "fecha_egreso", None),
+            horas_jornada_diaria=jornada,
+            dias_laborados_override=dias_laborados_override,
+            dias_extras=dias_extras,
+            factor_dia_extra=factor_dia_extra,
+            horas_extras=horas_extras,
+            factor_hora_extra=factor_hora_extra,
+            dias_no_trabajados=dias_no_trabajados,
+            descuento_adelantos_usd=descuento_adelantos_usd,
+            total_pagado_quincena_usd=pagado_q,
+        )
 
     adelantos_q = (
         bd.query(PrestamoPersonal)
@@ -1241,26 +1313,21 @@ def _calcular_estado_quincena_empleado(
     )
     saldo_deudas = _q2(sum((Decimal(d.saldo_pendiente_usd or 0) for d in deudas_activas), Decimal("0")))
 
-    disponible = _q2(max(Decimal("0"), quincena_base - pagado_q))
-    quincena_pagada = (
-        (quincena_base > Decimal("0") and pagado_q >= quincena_base - Decimal("0.01"))
-        or (quincena_base == Decimal("0") and len(detalles_q) > 0)
-    )
-
     return {
         "usuario_id": emp.id,
         "nombre": emp.nombre,
+        "fecha_ingreso": emp.fecha_ingreso.isoformat() if emp.fecha_ingreso else None,
+        "fecha_egreso": emp.fecha_egreso.isoformat() if getattr(emp, "fecha_egreso", None) else None,
         "quincena_codigo": cod_q,
         "etiqueta_quincena": etiqueta_q,
         "fecha_inicio": f_ini.isoformat(),
         "fecha_fin": f_fin.isoformat(),
-        "quincena_base_usd": _r2(quincena_base),
+        "quincena_base_usd": calc["monto_prorrateado_usd"],
         "pagado_quincena_usd": _r2(pagado_q),
         "adelantos_quincena_usd": _r2(total_adelantos_q),
-        "disponible_quincena_usd": _r2(disponible),
+        "disponible_quincena_usd": calc["faltante_sueldo_usd"],
         "saldo_deudas_pendientes_usd": _r2(saldo_deudas),
-        "quincena_pagada": quincena_pagada,
-        "bloqueado_doble_pago": quincena_pagada,
+        **calc,
         "pagos_quincena": [
             {
                 "nomina_id": d.nomina_id,
@@ -1281,13 +1348,31 @@ def _calcular_estado_quincena_empleado(
 def obtener_estado_quincena_empleado(
     usuario_id: int = Query(..., gt=0),
     quincena: str | None = Query(default=None),
+    dias_laborados_prorrateo: Decimal | None = Query(default=None, ge=Decimal("0"), le=Decimal("15")),
+    dias_extras: Decimal = Query(default=Decimal("0"), ge=Decimal("0")),
+    factor_dia_extra: Decimal = Query(default=Decimal("1.00"), ge=Decimal("0")),
+    horas_extras: Decimal = Query(default=Decimal("0"), ge=Decimal("0")),
+    factor_hora_extra: Decimal = Query(default=Decimal("1.50"), ge=Decimal("0")),
+    dias_no_trabajados: Decimal = Query(default=Decimal("0"), ge=Decimal("0")),
+    descuento_deuda_usd: Decimal = Query(default=Decimal("0"), ge=Decimal("0")),
     _usuario: Usuario = Depends(requerir_direccion_lectura),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
     emp = bd.query(Usuario).filter(Usuario.id == usuario_id).first()
     if emp is None:
         raise HTTPException(status_code=404, detail="Colaborador no encontrado.")
-    return _calcular_estado_quincena_empleado(bd, emp, quincena=quincena)
+    return _calcular_estado_quincena_empleado(
+        bd,
+        emp,
+        quincena=quincena,
+        dias_laborados_override=dias_laborados_prorrateo,
+        dias_extras=dias_extras,
+        factor_dia_extra=factor_dia_extra,
+        horas_extras=horas_extras,
+        factor_hora_extra=factor_hora_extra,
+        dias_no_trabajados=dias_no_trabajados,
+        descuento_adelantos_usd=descuento_deuda_usd,
+    )
 
 
 @enrutador.get("/nominas/deudas-empleados")
@@ -1398,8 +1483,12 @@ def listar_personal_pago_rapido(
                 "rol": u.rol,
                 "cargo": u.cargo or u.rol,
                 "sucursal": u.sucursal.nombre if u.sucursal else "General",
+                "fecha_ingreso": u.fecha_ingreso.isoformat() if u.fecha_ingreso else None,
+                "fecha_egreso": u.fecha_egreso.isoformat() if getattr(u, "fecha_egreso", None) else None,
+                "horas_jornada_diaria": float(getattr(u, "horas_jornada_diaria", None) or Decimal("8.00")),
                 "salario_base_usd": _r2(sal),
                 "bonos_mensuales_usd": _r2(alim + fijos),
+                "sueldo_total_mensual_usd": _r2(sal + alim + fijos),
                 "quincena_sugerida_usd": _r2(quincena_sug),
                 "saldo_prestamos_adelantos_usd": _r2(saldo_deudas),
                 "deudas_pendientes": [
@@ -1447,30 +1536,53 @@ def registrar_pago_rapido_nomina(
 
     exigir_instrumento_liquido(inst, "pagos de nómina, adelantos o préstamos al personal")
 
-    if datos.monto_usd is not None:
-        monto_bruto = _q2(datos.monto_usd)
-    elif datos.tipo_pago == "QUINCENA":
-        quincena_calc = _q2(
-            (
-                Decimal(emp.salario_base_usd or 0)
-                + Decimal(emp.bono_alimentacion_usd or 0)
-                + Decimal(emp.bonos_fijos_usd or 0)
-            )
-            / Decimal("2")
+    tipo_norm = "ADELANTO" if datos.tipo_pago == "ADELANTO_SUELDO" else datos.tipo_pago
+    fecha_op = datos.fecha_pago or obtener_fecha_hoy()
+    cod_q, f_ini_q, f_fin_q, etiqueta_q = _parsear_quincena(datos.quincena, fecha_op)
+
+    calc_novedad: dict[str, Any] | None = None
+    if tipo_norm == "QUINCENA":
+        estado_q = _calcular_estado_quincena_empleado(
+            bd,
+            emp,
+            quincena=cod_q,
+            fecha_ref=fecha_op,
+            dias_laborados_override=datos.dias_laborados_prorrateo,
+            dias_extras=datos.dias_extras,
+            factor_dia_extra=datos.factor_dia_extra,
+            horas_extras=datos.horas_extras,
+            factor_hora_extra=datos.factor_hora_extra,
+            dias_no_trabajados=datos.dias_no_trabajados,
+            descuento_adelantos_usd=datos.descuento_deuda_usd,
         )
-        if quincena_calc <= Decimal("0"):
+        calc_novedad = estado_q
+        if not datos.permitir_excedente and estado_q["bloqueado_doble_pago"]:
             raise HTTPException(
-                status_code=400,
-                detail="El colaborador tiene sueldo/bonos en $0.00; indica el monto a pagar.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"{emp.nombre} ya tiene la quincena {cod_q} pagada al 100% "
+                    f"(${estado_q['pagado_quincena_usd']:.2f} de ${estado_q['sueldo_neto_quincena_usd']:.2f}). "
+                    "Solo puedes registrar un ADELANTO_SUELDO."
+                ),
             )
-        monto_bruto = quincena_calc
+        if datos.monto_usd is not None:
+            monto_bruto = _q2(datos.monto_usd)
+        else:
+            monto_bruto = _q2(estado_q["bruto_devengado_usd"])
+            if monto_bruto <= Decimal("0"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="El colaborador tiene sueldo/novedades en $0.00 para esta quincena; indica el monto a pagar.",
+                )
     else:
-        et_req = "préstamo al personal" if datos.tipo_pago == "PRESTAMO" else "adelanto de sueldo"
-        raise HTTPException(status_code=400, detail=f"Indica el monto en USD del {et_req}.")
+        if datos.monto_usd is None:
+            et_req = "préstamo al personal" if tipo_norm == "PRESTAMO" else "adelanto de sueldo"
+            raise HTTPException(status_code=400, detail=f"Indica el monto en USD del {et_req}.")
+        monto_bruto = _q2(datos.monto_usd)
 
     descuento_usd = Decimal("0.00")
     deudas_emp: list[PrestamoPersonal] = []
-    if datos.tipo_pago == "QUINCENA" and datos.descuento_deuda_usd > Decimal("0"):
+    if tipo_norm == "QUINCENA" and datos.descuento_deuda_usd > Decimal("0"):
         descuento_usd = _q2(datos.descuento_deuda_usd)
         if descuento_usd > monto_bruto:
             raise HTTPException(
@@ -1495,20 +1607,19 @@ def registrar_pago_rapido_nomina(
             )
 
     neto_desembolsar = _q2(monto_bruto - descuento_usd)
-    fecha_op = datos.fecha_pago or obtener_fecha_hoy()
-    cod_q, f_ini_q, f_fin_q, etiqueta_q = _parsear_quincena(datos.quincena, fecha_op)
-
-    if datos.tipo_pago == "QUINCENA" and not datos.permitir_excedente:
-        estado_q = _calcular_estado_quincena_empleado(bd, emp, quincena=cod_q, fecha_ref=fecha_op)
-        if estado_q["bloqueado_doble_pago"]:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"{emp.nombre} ya tiene la quincena {cod_q} pagada "
-                    f"(${estado_q['pagado_quincena_usd']:.2f} de ${estado_q['quincena_base_usd']:.2f}). "
-                    "Para evitar doble pago, marca 'Permitir excedente' si deseas registrar un complemento."
-                ),
-            )
+    if (
+        tipo_norm == "QUINCENA"
+        and calc_novedad is not None
+        and not datos.permitir_excedente
+        and neto_desembolsar > Decimal(str(calc_novedad["faltante_sueldo_usd"])) + Decimal("0.01")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"El pago (${neto_desembolsar:.2f}) excede el faltante de la quincena {cod_q} "
+                f"(${calc_novedad['faltante_sueldo_usd']:.2f}). Si deseas dar dinero adicional usa ADELANTO_SUELDO."
+            ),
+        )
 
     tasa_row = (
         bd.query(TasaDiaria)
@@ -1519,11 +1630,11 @@ def registrar_pago_rapido_nomina(
     tasa = Decimal(tasa_row.tasa_bcv) if tasa_row and tasa_row.tasa_bcv else Decimal("1")
     monto_orig = _q2(neto_desembolsar * tasa) if inst.moneda == MonedaInstrumento.BS.value else neto_desembolsar
 
-    prefijo = "PRE" if datos.tipo_pago == "PRESTAMO" else ("ADL" if datos.tipo_pago == "ADELANTO" else "QNC")
+    prefijo = "PRE" if tipo_norm == "PRESTAMO" else ("ADL" if tipo_norm == "ADELANTO" else "QNC")
     etiqueta = (
         "Préstamo al personal"
-        if datos.tipo_pago == "PRESTAMO"
-        else ("Adelanto de sueldo" if datos.tipo_pago == "ADELANTO" else "Pago quincenal")
+        if tipo_norm == "PRESTAMO"
+        else ("Adelanto de sueldo" if tipo_norm == "ADELANTO" else "Pago quincenal")
     )
     ref = datos.referencia_pago.strip() or f"{prefijo}-{fecha_op.strftime('%Y%m%d')}-{emp.id}"
 
@@ -1558,7 +1669,7 @@ def registrar_pago_rapido_nomina(
     prestamo_personal_id: int | None = None
     nuevo_saldo_deuda = Decimal("0.00")
 
-    if datos.tipo_pago == "QUINCENA":
+    if tipo_norm == "QUINCENA":
         if descuento_usd > Decimal("0"):
             restante = descuento_usd
             for d in deudas_emp:
@@ -1616,6 +1727,32 @@ def registrar_pago_rapido_nomina(
         nomina_id = nom.id
         detalle_id = det.id
 
+        if calc_novedad is not None:
+            bd.add(
+                NominaNovedadQuincena(
+                    usuario_id=emp.id,
+                    quincena=cod_q,
+                    nomina_id=nom.id,
+                    detalle_id=det.id,
+                    dias_base_quincena=15,
+                    dias_laborados_prorrateo=_q2(calc_novedad["dias_laborados_prorrateo"]),
+                    es_prorrateado=bool(calc_novedad["es_prorrateado"]),
+                    dias_extras=_q2(calc_novedad["dias_extras"]),
+                    factor_dia_extra=_q2(calc_novedad["factor_dia_extra"]),
+                    horas_extras=_q2(calc_novedad["horas_extras"]),
+                    factor_hora_extra=_q2(calc_novedad["factor_hora_extra"]),
+                    dias_no_trabajados=_q2(calc_novedad["dias_no_trabajados"]),
+                    sueldo_mensual_aplicado_usd=_q2(calc_novedad["sueldo_base_mensual_usd"]),
+                    monto_prorrateado_usd=_q2(calc_novedad["monto_prorrateado_usd"]),
+                    monto_dias_extras_usd=_q2(calc_novedad["monto_dias_extras_usd"]),
+                    monto_horas_extras_usd=_q2(calc_novedad["monto_horas_extras_usd"]),
+                    monto_descuento_faltas_usd=_q2(calc_novedad["monto_descuento_faltas_usd"]),
+                    monto_descuento_adelantos_usd=descuento_usd,
+                    sueldo_neto_quincena_usd=_q2(calc_novedad["sueldo_neto_quincena_usd"]),
+                    detalle_novedades=(datos.detalle_novedades or datos.notas).strip(),
+                )
+            )
+
         rol_u = (emp.rol or "").upper()
         cta_nom = (
             "7.1.01"
@@ -1645,7 +1782,7 @@ def registrar_pago_rapido_nomina(
     else:
         pp = PrestamoPersonal(
             usuario_id=emp.id,
-            tipo=datos.tipo_pago,
+            tipo=tipo_norm,
             fecha=fecha_op,
             monto_original_usd=monto_bruto,
             saldo_pendiente_usd=monto_bruto,
@@ -1675,7 +1812,7 @@ def registrar_pago_rapido_nomina(
     bd.commit()
     return {
         "mensaje": f"{etiqueta} registrado para {emp.nombre}.",
-        "tipo_pago": datos.tipo_pago,
+        "tipo_pago": tipo_norm,
         "quincena_codigo": cod_q,
         "etiqueta_quincena": etiqueta_q,
         "monto_bruto_usd": _r2(monto_bruto),
@@ -1686,6 +1823,7 @@ def registrar_pago_rapido_nomina(
         "nomina_id": nomina_id,
         "detalle_id": detalle_id,
         "prestamo_personal_id": prestamo_personal_id,
+        "calculo_novedades": calc_novedad,
         "comprobante_pdf_url": (
             f"/api/admin/nominas/{nomina_id}/recibo/{detalle_id}/pdf"
             if nomina_id and detalle_id
@@ -1713,6 +1851,13 @@ def descargar_recibo_nomina_pdf(
     if det is None:
         raise HTTPException(status_code=404, detail="Recibo de nómina no encontrado.")
 
+    novedad = (
+        bd.query(NominaNovedadQuincena)
+        .filter(NominaNovedadQuincena.detalle_id == det.id)
+        .order_by(NominaNovedadQuincena.id.desc())
+        .first()
+    )
+
     emp = det.personal
     nom = det.nomina
     cedula_emp = (emp.cedula or "S/C") if emp else "S/C"
@@ -1737,30 +1882,76 @@ def descargar_recibo_nomina_pdf(
     c.drawString(45, y, f"Cargo: {det.cargo or '—'}   |   Sede / Tienda: {sede_emp}")
     y -= 16
     c.drawString(45, y, f"Instrumento de Pago: {metodo_pago}   |   Referencia: {ref_pago}   |   Tasa BCV: Bs. {tasa_bcv:,.2f}")
-    y -= 26
+    y -= 24
 
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(45, y, "DETALLE DE ASIGNACIONES Y DEDUCCIONES")
+    c.drawString(45, y, "DESGLOSE DE ASIGNACIONES Y DEDUCCIONES")
     y -= 18
     c.setFont("Helvetica", 9.5)
-    c.drawString(45, y, f"Salario / Quincena periodo: ${float(det.salario_periodo_usd):,.2f}   |   Cestaticket: ${float(det.cestaticket_usd):,.2f}   |   Bonos: ${float(det.bonos_extras_usd):,.2f}")
-    y -= 18
-    c.drawString(45, y, f"Deducciones LOTTT -> IVSS: -${float(det.ivss_usd):,.2f} | RPE: -${float(det.rpe_usd):,.2f} | FAOV: -${float(det.faov_usd):,.2f} | Préstamos / Otras: -${float(det.otras_deducciones_usd):,.2f}")
-    if det.observacion:
+    if novedad is not None:
+        etq_pror = " (Prorrateado por ingreso/salida)" if novedad.es_prorrateado else " (Quincena completa)"
+        c.drawString(
+            45,
+            y,
+            f"Sueldo Base Mensual: ${float(novedad.sueldo_mensual_aplicado_usd):,.2f}  |  "
+            f"Días laborados: {float(novedad.dias_laborados_prorrateo):.2f} / 15{etq_pror}",
+        )
+        y -= 16
+        c.drawString(45, y, f"  Base prorrateada quincena:")
+        c.drawRightString(545, y, f"${float(novedad.monto_prorrateado_usd):,.2f}")
+        y -= 15
+        if float(novedad.dias_extras) > 0:
+            c.drawString(
+                45,
+                y,
+                f"  (+) Días extras ({float(novedad.dias_extras):.2f} días x {float(novedad.factor_dia_extra):.2f}x):",
+            )
+            c.drawRightString(545, y, f"+${float(novedad.monto_dias_extras_usd):,.2f}")
+            y -= 15
+        if float(novedad.horas_extras) > 0:
+            c.drawString(
+                45,
+                y,
+                f"  (+) Horas extras ({float(novedad.horas_extras):.2f} hrs x {float(novedad.factor_hora_extra):.2f}x):",
+            )
+            c.drawRightString(545, y, f"+${float(novedad.monto_horas_extras_usd):,.2f}")
+            y -= 15
+        if float(novedad.dias_no_trabajados) > 0:
+            c.drawString(
+                45,
+                y,
+                f"  (-) Descuento por días no trabajados ({float(novedad.dias_no_trabajados):.2f} días):",
+            )
+            c.drawRightString(545, y, f"-${float(novedad.monto_descuento_faltas_usd):,.2f}")
+            y -= 15
+        if float(novedad.monto_descuento_adelantos_usd) > 0:
+            c.drawString(45, y, "  (-) Descuento por adelantos / préstamos de sueldo:")
+            c.drawRightString(545, y, f"-${float(novedad.monto_descuento_adelantos_usd):,.2f}")
+            y -= 15
+        if novedad.detalle_novedades:
+            y -= 4
+            c.setFont("Helvetica-Oblique", 8.5)
+            c.drawString(45, y, f"Detalle de novedades: {novedad.detalle_novedades[:95]}")
+            y -= 14
+    else:
+        c.drawString(45, y, f"Salario / Quincena periodo: ${float(det.salario_periodo_usd):,.2f}   |   Cestaticket: ${float(det.cestaticket_usd):,.2f}   |   Bonos: ${float(det.bonos_extras_usd):,.2f}")
         y -= 18
-        c.drawString(45, y, f"Observación: {det.observacion[:95]}")
-    y -= 30
+        c.drawString(45, y, f"Deducciones LOTTT -> IVSS: -${float(det.ivss_usd):,.2f} | RPE: -${float(det.rpe_usd):,.2f} | FAOV: -${float(det.faov_usd):,.2f} | Préstamos / Otras: -${float(det.otras_deducciones_usd):,.2f}")
+        if det.observacion:
+            y -= 18
+            c.drawString(45, y, f"Observación: {det.observacion[:95]}")
 
+    y -= 24
     c.setFont("Helvetica-Bold", 12)
-    c.drawString(45, y, f"NETO PAGADO: ${float(det.neto_pagar_usd):,.2f} USD   (Bs. {float(det.neto_pagar_bs):,.2f})")
-    y -= 70
+    c.drawString(45, y, f"NETO A PAGAR / MONTO ENTREGADO: ${float(det.neto_pagar_usd):,.2f} USD   (Bs. {float(det.neto_pagar_bs):,.2f})")
+    y -= 65
 
     c.setFont("Helvetica", 9)
     c.line(45, y, 250, y)
     c.line(330, y, 540, y)
-    c.drawString(45, y - 14, f"Recibí conforme: {det.nombre_trabajador}")
+    c.drawString(45, y - 14, f"Recibido Conforme Empleado: {det.nombre_trabajador}")
     c.drawString(45, y - 26, f"C.I.: {cedula_emp}")
-    c.drawString(330, y - 14, "Autorizado por Administración / Dirección")
+    c.drawString(330, y - 14, "Entregado por Administración / Dirección")
     c.drawString(330, y - 26, "Alfa Importaciones")
 
     c.showPage()
@@ -1790,6 +1981,8 @@ class NuevoIngresoPersonalEntrada(BaseModel):
     cargo: str = Field(default="", max_length=120)
     categoria_laboral: str = Field(default="ASESOR", max_length=40)
     fecha_ingreso: date | None = None
+    fecha_egreso: date | None = None
+    horas_jornada_diaria: Decimal = Field(default=Decimal("8.00"), gt=Decimal("0"), le=Decimal("24"))
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bonos_fijos_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
@@ -1800,7 +1993,7 @@ class NuevoIngresoPersonalEntrada(BaseModel):
     meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notas_laborales: str = Field(default="", max_length=1000)
 
-    @field_validator("fecha_ingreso", "porcentaje_comision", mode="before")
+    @field_validator("fecha_ingreso", "fecha_egreso", "porcentaje_comision", mode="before")
     @classmethod
     def _vacio_a_none(cls, v: Any) -> Any:
         if isinstance(v, str) and not v.strip():
@@ -1881,6 +2074,8 @@ def registrar_nuevo_ingreso_unificado(
     u.cargo = datos.cargo.strip() or rol_norm
     u.categoria_laboral = datos.categoria_laboral.strip().upper() or "ASESOR"
     u.fecha_ingreso = datos.fecha_ingreso or u.fecha_ingreso or obtener_fecha_hoy()
+    u.fecha_egreso = datos.fecha_egreso
+    u.horas_jornada_diaria = _q2(datos.horas_jornada_diaria)
     u.salario_base_usd = _q2(datos.salario_base_usd)
     u.bono_alimentacion_usd = _q2(datos.bono_alimentacion_usd)
     u.bonos_fijos_usd = _q2(datos.bonos_fijos_usd)
@@ -2042,6 +2237,8 @@ def obtener_ficha_integral_empleado(
             "cargo": emp.cargo or emp.rol,
             "categoria_laboral": emp.categoria_laboral or "ASESOR",
             "fecha_ingreso": emp.fecha_ingreso.isoformat() if emp.fecha_ingreso else None,
+            "fecha_egreso": emp.fecha_egreso.isoformat() if getattr(emp, "fecha_egreso", None) else None,
+            "horas_jornada_diaria": float(getattr(emp, "horas_jornada_diaria", None) or Decimal("8.00")),
             "tipo_contrato": emp.tipo_contrato or "TIEMPO_INDETERMINADO",
             "cuenta_bancaria_pago": emp.cuenta_bancaria_pago or "",
             "salario_base_usd": _r2(sal),

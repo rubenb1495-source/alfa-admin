@@ -34,6 +34,8 @@ interface FichaIntegral {
     cargo: string;
     categoria_laboral: string;
     fecha_ingreso: string | null;
+    fecha_egreso?: string | null;
+    horas_jornada_diaria?: number;
     tipo_contrato: string;
     cuenta_bancaria_pago: string;
     salario_base_usd: number;
@@ -334,6 +336,10 @@ export default function ModalFichaEmpleado({ usuarioId, alCerrar, alEditar }: Pr
                       <span className="font-semibold text-slate-800">{ficha.colaborador.telefono || "—"}</span>
                       <span className="text-slate-500">Fecha Ingreso:</span>
                       <span className="font-semibold text-slate-800">{ficha.colaborador.fecha_ingreso || "—"}</span>
+                      <span className="text-slate-500">Fecha Egreso:</span>
+                      <span className="font-semibold text-slate-800">{ficha.colaborador.fecha_egreso || "Activo"}</span>
+                      <span className="text-slate-500">Jornada Diaria:</span>
+                      <span className="font-semibold text-slate-800">{ficha.colaborador.horas_jornada_diaria ?? 8} hrs</span>
                     </div>
                   </div>
                   <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
