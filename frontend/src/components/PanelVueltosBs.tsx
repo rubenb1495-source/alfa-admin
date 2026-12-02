@@ -36,6 +36,8 @@ interface RespuestaVueltos {
     total_pagados_hoy: number;
     total_pagado_hoy_bs: number;
   };
+  tasa_bcv_hoy?: number;
+  tasa_usdt_hoy?: number;
   items: VueltoPagoMovilResumen[];
   cuentas_bs_disponibles: CuentaBsItem[];
 }
@@ -58,6 +60,8 @@ export default function PanelVueltosBs({
   const [cuentaSalidaId, setCuentaSalidaId] = useState("");
   const [referenciaPago, setReferenciaPago] = useState("");
   const [comprobanteUrl, setComprobanteUrl] = useState("");
+  const [tipoTasaPago, setTipoTasaPago] = useState<"ORIGINAL" | "USDT" | "BCV" | "BS_EXACTO">("ORIGINAL");
+  const [montoBsOverride, setMontoBsOverride] = useState("");
   const [pagando, setPagando] = useState(false);
   const [copiadoDatos, setCopiadoDatos] = useState(false);
 
@@ -98,11 +102,27 @@ export default function PanelVueltosBs({
     setVueltoSel(v);
     setReferenciaPago("");
     setComprobanteUrl("");
+    setTipoTasaPago("ORIGINAL");
+    setMontoBsOverride(String(v.vuelto_bs.toFixed(2)));
     setCopiadoDatos(false);
     setError(null);
     if (data && data.cuentas_bs_disponibles.length > 0 && !cuentaSalidaId) {
       setCuentaSalidaId(String(data.cuentas_bs_disponibles[0].id));
     }
+  };
+
+  const calcularMontoBsFinal = (v: VueltoPagoMovilResumen): number => {
+    if (tipoTasaPago === "USDT" && (data?.tasa_usdt_hoy || 0) > 0) {
+      return Math.round(v.vuelto_usd * (data?.tasa_usdt_hoy || 0) * 100) / 100;
+    }
+    if (tipoTasaPago === "BCV" && (data?.tasa_bcv_hoy || 0) > 0) {
+      return Math.round(v.vuelto_usd * (data?.tasa_bcv_hoy || 0) * 100) / 100;
+    }
+    if (tipoTasaPago === "BS_EXACTO") {
+      const n = Number(montoBsOverride);
+      return Number.isFinite(n) && n > 0 ? n : v.vuelto_bs;
+    }
+    return v.vuelto_bs;
   };
 
   const copiarDatosPm = (v: VueltoPagoMovilResumen) => {
@@ -141,6 +161,9 @@ export default function PanelVueltosBs({
             cuenta_salida_id: Number(cuentaSalidaId),
             referencia_pago: referenciaPago.trim(),
             comprobante_url: comprobanteUrl.trim(),
+            tipo_tasa: tipoTasaPago,
+            monto_bs_override:
+              tipoTasaPago === "BS_EXACTO" ? Number(montoBsOverride || 0) : null,
           }),
         }
       );
@@ -389,11 +412,53 @@ export default function PanelVueltosBs({
             </div>
 
             <form onSubmit={confirmarPago} className="p-5 space-y-4 text-xs">
-              {/* Montos bloqueados desde la venta */}
+              {/* Selector de modalidad de tasa para pagar el vuelto */}
+              <div className="space-y-2">
+                <p className="text-[10px] font-bold uppercase text-slate-600">
+                  Modalidad de cálculo en Bs al pagar
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: "ORIGINAL", label: "Original" },
+                      { id: "USDT", label: "Tasa USDT" },
+                      { id: "BCV", label: "Tasa BCV" },
+                      { id: "BS_EXACTO", label: "Bs Exacto" },
+                    ] as const
+                  ).map((op) => (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => setTipoTasaPago(op.id)}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        tipoTasaPago === op.id
+                          ? "bg-[#003566] text-white border-[#003566]"
+                          : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+                {tipoTasaPago === "BS_EXACTO" && (
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={montoBsOverride}
+                    onChange={(e) => setMontoBsOverride(e.target.value)}
+                    placeholder="Monto exacto en Bs a transferir"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                  />
+                )}
+              </div>
+
+              {/* Montos calculados */}
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-3 gap-2">
                 <div>
                   <p className="text-[10px] font-bold uppercase text-slate-500">
-                    Vuelto USD (Fijo)
+                    Vuelto USD
                   </p>
                   <p className="text-sm font-black text-slate-900">
                     {formatearUsd(vueltoSel.vuelto_usd)}
@@ -401,10 +466,14 @@ export default function PanelVueltosBs({
                 </div>
                 <div>
                   <p className="text-[10px] font-bold uppercase text-slate-500">
-                    Tasa USDT (Fija)
+                    Tasa Aplicada
                   </p>
                   <p className="text-sm font-black text-slate-900">
-                    {formatearBs(vueltoSel.tasa_usdt_aplicada)}
+                    {tipoTasaPago === "BCV"
+                      ? formatearBs(data?.tasa_bcv_hoy || vueltoSel.tasa_usdt_aplicada)
+                      : tipoTasaPago === "USDT"
+                        ? formatearBs(data?.tasa_usdt_hoy || vueltoSel.tasa_usdt_aplicada)
+                        : formatearBs(vueltoSel.tasa_usdt_aplicada)}
                   </p>
                 </div>
                 <div>
@@ -412,7 +481,7 @@ export default function PanelVueltosBs({
                     Total a Enviar Bs
                   </p>
                   <p className="text-base font-black text-emerald-700">
-                    {formatearBs(vueltoSel.vuelto_bs)}
+                    {formatearBs(calcularMontoBsFinal(vueltoSel))}
                   </p>
                 </div>
               </div>

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.base_datos import obtener_bd
 from app.configuracion import configuracion
-from app.modelos import Usuario
+from app.modelos import TasaDiaria, Usuario
 from app.modelos_admin import AuditLog
 from app.modelos_contabilidad import PlanCuenta
 from app.modelos_finanzas import (
@@ -232,6 +232,13 @@ def listar_vueltos_pago_movil(
         .all()
     )
 
+    tasa_vigente = (
+        bd.query(TasaDiaria)
+        .filter(TasaDiaria.fecha <= hoy)
+        .order_by(TasaDiaria.fecha.desc())
+        .first()
+    )
+
     return {
         "resumen": {
             "total_pendientes": len(todos_pend),
@@ -242,6 +249,8 @@ def listar_vueltos_pago_movil(
             "total_pagados_hoy": len(pagados_hoy),
             "total_pagado_hoy_bs": _r2(total_pagado_hoy_bs),
         },
+        "tasa_bcv_hoy": float(tasa_vigente.tasa_bcv) if tasa_vigente and tasa_vigente.tasa_bcv else 0.0,
+        "tasa_usdt_hoy": float(tasa_vigente.tasa_usdt) if tasa_vigente and tasa_vigente.tasa_usdt else 0.0,
         "items": items,
         "cuentas_bs_disponibles": [
             {"id": c.id, "nombre": c.nombre, "moneda": c.moneda} for c in cuentas_bs
@@ -253,6 +262,8 @@ class PagarVueltoEntrada(BaseModel):
     cuenta_salida_id: int
     referencia_pago: str = Field(min_length=2, max_length=120)
     comprobante_url: str = Field(default="", max_length=500)
+    tipo_tasa: Literal["ORIGINAL", "USDT", "BCV", "BS_EXACTO"] = "ORIGINAL"
+    monto_bs_override: Decimal | None = Field(default=None, gt=0)
 
 
 @enrutador.post("/{vuelto_id}/pagar")
@@ -310,6 +321,33 @@ def pagar_vuelto_pago_movil(
     ahora = ahora_caracas()
     fecha_pago_date = ahora.date()
     numero_nota = vuelto.venta.numero_venta if vuelto.venta else f"VTA-{vuelto.venta_id}"
+
+    # Recalcular monto en Bs si Administración eligió pagar a USDT, BCV o Bs exacto
+    if datos.tipo_tasa != "ORIGINAL":
+        tasa_vig = (
+            bd.query(TasaDiaria)
+            .filter(TasaDiaria.fecha <= fecha_pago_date)
+            .order_by(TasaDiaria.fecha.desc())
+            .first()
+        )
+        tasa_bcv_v = Decimal(tasa_vig.tasa_bcv) if tasa_vig and tasa_vig.tasa_bcv else Decimal("0")
+        tasa_usdt_v = Decimal(tasa_vig.tasa_usdt) if tasa_vig and tasa_vig.tasa_usdt else Decimal("0")
+        if datos.tipo_tasa == "USDT":
+            if tasa_usdt_v <= Decimal("0"):
+                raise HTTPException(status_code=400, detail="No existe tasa USDT vigente para recalcular el vuelto.")
+            vuelto.tasa_usdt_aplicada = _q2(tasa_usdt_v)
+            vuelto.vuelto_bs = _q2(Decimal(vuelto.vuelto_usd or 0) * tasa_usdt_v)
+        elif datos.tipo_tasa == "BCV":
+            if tasa_bcv_v <= Decimal("0"):
+                raise HTTPException(status_code=400, detail="No existe tasa BCV vigente para recalcular el vuelto.")
+            vuelto.tasa_usdt_aplicada = _q2(tasa_bcv_v)
+            vuelto.vuelto_bs = _q2(Decimal(vuelto.vuelto_usd or 0) * tasa_bcv_v)
+        elif datos.tipo_tasa == "BS_EXACTO":
+            if datos.monto_bs_override is None or datos.monto_bs_override <= Decimal("0"):
+                raise HTTPException(status_code=400, detail="Debes indicar el monto exacto en Bs para pagar.")
+            vuelto.vuelto_bs = _q2(datos.monto_bs_override)
+            if Decimal(vuelto.vuelto_usd or 0) > Decimal("0"):
+                vuelto.tasa_usdt_aplicada = _q2(vuelto.vuelto_bs / Decimal(vuelto.vuelto_usd))
 
     # 1. Registrar egreso en Tesorería (Pago EGRESO en Bs del banco elegido)
     egreso_pago = Pago(

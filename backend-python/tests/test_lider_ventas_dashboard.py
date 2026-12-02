@@ -244,10 +244,12 @@ def test_lider_ventas_rbac_metas_dashboard_vivo_y_reporte_excel(entorno):
     )
     assert r_v2.status_code == 201, r_v2.text
 
-    # 5. LIDER_VENTAS consulta /api/ventas/dashboard-vivo (rango del mes)
-    f_ini_mes = obtener_fecha_hoy().replace(day=1).isoformat()
+    # 5. LIDER_VENTAS consulta /api/ventas/dashboard-vivo (rango completo del mes, evitando rango de 1 día el día 1)
+    hoy_d = obtener_fecha_hoy()
+    f_ini_mes = hoy_d.replace(day=1).isoformat()
+    f_fin_mes = max(hoy_d, hoy_d.replace(day=28)).isoformat()
     r_dash = client.get(
-        f"/api/ventas/dashboard-vivo?fecha_inicio={f_ini_mes}&fecha_fin={hoy_str}",
+        f"/api/ventas/dashboard-vivo?fecha_inicio={f_ini_mes}&fecha_fin={f_fin_mes}",
         headers=h_lv,
     )
     assert r_dash.status_code == 200, r_dash.text

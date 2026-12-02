@@ -608,6 +608,12 @@ export default function PaginaCierreDiario() {
                   <p className="text-xl font-black text-[#000814] mt-1 cifra-tabular">
                     {formatearUsd(cierre.ventas_dia.total_promo_usd)}
                   </p>
+                  {(cierre.ventas_dia.total_ventas_regular_usd ?? 0) > 0 && (
+                    <p className="text-[11px] font-bold text-[#003566] mt-0.5 cifra-tabular">
+                      Precio Regular ({cierre.ventas_dia.cantidad_ventas_regular ?? 0}):{" "}
+                      {formatearUsd(cierre.ventas_dia.total_ventas_regular_usd ?? 0)}
+                    </p>
+                  )}
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {cierre.ventas_dia.cantidad_total} venta(s) · P:
                     {cierre.ventas_dia.pasillo_cantidad} / L:

@@ -68,8 +68,12 @@ def _es_liquidez(nombre_inst: str) -> bool:
 
 
 def _es_traspaso_o_cambio(p: Pago) -> bool:
-    """Identifica movimientos internos de tesorería (TRASLADO / CAMBIO_DIVISA) para no duplicar ingresos ni gastos."""
-    if (p.tipo_documento or "").upper() != TipoDocumentoPago.TESORERIA.value:
+    """Identifica movimientos internos (TRASLADO / CAMBIO_DIVISA / APERTURA / TRASLADO_CAJA_ADMIN) para no duplicar ingresos ni gastos."""
+    tipo_doc = (p.tipo_documento or "").upper()
+    origen = (p.origen_tipo or "").upper()
+    if tipo_doc in ("APERTURA", "TRASLADO_CAJA_ADMIN") or origen in ("APERTURA", "TRASLADO_CAJA_ADMIN"):
+        return True
+    if tipo_doc != TipoDocumentoPago.TESORERIA.value:
         return False
     cat = (p.categoria or "").upper()
     return "TRASLADO" in cat or "CAMBIO_DIVISA" in cat
@@ -115,6 +119,8 @@ def calcular_saldos_cajas_y_movimientos(
     tasa_bcv_dec = Decimal(str(tasa_bcv or 0))
 
     # Consultar todos los pagos no anulados hasta fecha_obj
+    # Excluye siempre movimientos de apertura inicial (APERTURA / APERTURA_CAJAS_BANCOS)
+    # porque el saldo inicial ya reside en InstrumentoFinanciero.saldo_inicial.
     pagos_hasta_fecha = (
         bd.query(Pago)
         .options(
@@ -125,6 +131,8 @@ def calcular_saldos_cajas_y_movimientos(
         .filter(
             Pago.anulado.is_(False),
             Pago.fecha <= fecha_obj,
+            Pago.tipo_documento.notin_(["APERTURA"]),
+            Pago.origen_tipo.notin_(["APERTURA_CAJAS_BANCOS", "APERTURA"]),
         )
         .order_by(Pago.fecha.asc(), Pago.id.asc())
         .all()
@@ -226,13 +234,19 @@ def calcular_saldos_cajas_y_movimientos(
             )
 
     # 2. Movimientos y Egresos del día (filtrados por sucursal si aplica)
+    # Excluye traslados internos hacia Administración del cuadre individual de tienda
     pagos_hoy = [p for p in pagos_hasta_fecha if p.fecha == fecha_obj]
     if sucursal_id is not None:
         pagos_hoy_filtrados = [
             p
             for p in pagos_hoy
-            if (p.venta is not None and p.venta.sucursal_id == sucursal_id)
-            or (p.venta is None and p.instrumento is not None and p.instrumento.sucursal_id == sucursal_id)
+            if (p.tipo_documento or "") != "TRASLADO_CAJA_ADMIN"
+            and (p.origen_tipo or "") != "TRASLADO_CAJA_ADMIN"
+            and not _es_traspaso_o_cambio(p)
+            and (
+                (p.venta is not None and p.venta.sucursal_id == sucursal_id)
+                or (p.venta is None and p.instrumento is not None and p.instrumento.sucursal_id == sucursal_id)
+            )
         ]
     else:
         pagos_hoy_filtrados = pagos_hoy
@@ -551,6 +565,16 @@ def generar_mensaje_whatsapp_cierre(
             [
                 "",
                 "💰 *TOTALES GENERALES DEL DÍA:*",
+                f"• Ventas Promo: *{_usd(v.get('total_promo_usd', 0))}* ({v.get('cantidad_total', 0)} ventas)",
+            ]
+        )
+        if float(v.get("total_ventas_regular_usd") or 0) > 0:
+            n_reg_g = int(v.get("cantidad_ventas_regular") or 0)
+            lineas.append(
+                f"• 🏷️ Ventas a Precio Regular ({n_reg_g} venta{'' if n_reg_g == 1 else 's'}): *{_usd(v['total_ventas_regular_usd'])}*"
+            )
+        lineas.extend(
+            [
                 f"• Ingresos Totales: *{_usd(rf.get('ingresos_totales_usd', 0))}*",
                 f"• Egresos Totales: *{_usd(rf.get('egresos_totales_usd', 0))}*",
                 f"• Flujo Neto del Día: *{_usd(rf.get('flujo_neto_usd', 0))}*",
@@ -648,6 +672,13 @@ def generar_mensaje_whatsapp_cierre(
         "",
         "🛒 *VENTAS DEL DÍA:*",
         f"• Total ventas: *{v['cantidad_total']}* ({_usd(v['total_promo_usd'])} Promo)",
+        *(
+            [
+                f"• 🏷️ Ventas a Precio Regular ({v.get('cantidad_ventas_regular', 0)}): *{_usd(v.get('total_ventas_regular_usd', 0))}*"
+            ]
+            if float(v.get("total_ventas_regular_usd", 0) or 0) > 0
+            else []
+        ),
         f"• Pasillo: {v['pasillo_cantidad']} ({_usd(v['pasillo_usd'])}) | Lead: {v['lead_cantidad']} ({_usd(v['lead_usd'])})",
     ]
     if v["cashea_cantidad"] > 0:

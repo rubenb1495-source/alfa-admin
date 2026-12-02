@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,8 @@ class VueltoPagoMovilEntrada(BaseModel):
     activo: bool = True
     monto_recibido_usd: Decimal | None = Field(default=None, gt=0)
     vuelto_usd: Decimal | None = Field(default=None, gt=0)
+    tipo_tasa: Literal["USDT", "BCV", "BS_EXACTO"] = "USDT"
+    monto_bs: Decimal | None = Field(default=None, gt=0)
     tasa_usdt_aplicada: Decimal | None = Field(default=None, gt=0)
     metodo_recibido: str = Field(default="", max_length=120)
     cliente_banco: str = Field(min_length=2, max_length=100)

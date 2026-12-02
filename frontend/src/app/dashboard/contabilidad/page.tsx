@@ -78,9 +78,12 @@ interface PrestamoItem {
   capital_original_usd: number;
   saldo_capital_usd: number;
   tasa_interes_mensual_pct: number;
+  interes_mensual_sugerido_usd?: number;
   total_intereses_pagados_usd: number;
   estado: string;
 }
+
+type ModalidadPagoPrestamo = "SOLO_INTERES" | "CUOTA_COMPLETA" | "ABONO_CAPITAL";
 
 interface PlanCuentaItem {
   id: number;
@@ -137,6 +140,15 @@ export default function PaginaContabilidad() {
   const [tasaInteres, setTasaInteres] = useState("0");
   const [instPrestId, setInstPrestId] = useState("");
   const [guardando, setGuardando] = useState(false);
+
+  // Modal pago de préstamo con 3 modalidades mensuales
+  const [prestamoPagando, setPrestamoPagando] = useState<PrestamoItem | null>(null);
+  const [modalidadPago, setModalidadPago] = useState<ModalidadPagoPrestamo>("CUOTA_COMPLETA");
+  const [pagoCapitalUsd, setPagoCapitalUsd] = useState("");
+  const [pagoInteresUsd, setPagoInteresUsd] = useState("");
+  const [pagoInstId, setPagoInstId] = useState("");
+  const [pagoRef, setPagoRef] = useState("");
+  const [pagandoPrestamo, setPagandoPrestamo] = useState(false);
 
   const cargarTodo = useCallback(async () => {
     setCargando(true);
@@ -202,29 +214,68 @@ export default function PaginaContabilidad() {
     }
   };
 
-  const pagarCuotaPrestamo = async (p: PrestamoItem) => {
-    if (!instrumentos.length) return;
-    const capStr = window.prompt(
-      `Monto a CAPITAL USD para ${p.codigo} (Saldo: $${p.saldo_capital_usd}):`,
-      String(Math.min(100, p.saldo_capital_usd))
-    );
-    if (capStr === null) return;
-    const intStr = window.prompt(`Monto de INTERESES USD para ${p.codigo}:`, "0");
-    if (intStr === null) return;
+  const abrirModalPagoPrestamo = (p: PrestamoItem) => {
+    const intSug =
+      p.interes_mensual_sugerido_usd ??
+      Number(((p.saldo_capital_usd * p.tasa_interes_mensual_pct) / 100).toFixed(2));
+    setPrestamoPagando(p);
+    setModalidadPago("CUOTA_COMPLETA");
+    setPagoCapitalUsd(String(Math.min(100, p.saldo_capital_usd)));
+    setPagoInteresUsd(String(intSug));
+    setPagoInstId(instrumentos[0] ? String(instrumentos[0].id) : "");
+    setPagoRef(`PAGO-${p.codigo}`);
+    setError(null);
+  };
+
+  const cambiarModalidadPago = (nueva: ModalidadPagoPrestamo) => {
+    if (!prestamoPagando) return;
+    const intSug =
+      prestamoPagando.interes_mensual_sugerido_usd ??
+      Number(
+        (
+          (prestamoPagando.saldo_capital_usd *
+            prestamoPagando.tasa_interes_mensual_pct) /
+          100
+        ).toFixed(2)
+      );
+    setModalidadPago(nueva);
+    if (nueva === "SOLO_INTERES") {
+      setPagoCapitalUsd("0");
+      setPagoInteresUsd(String(intSug));
+    } else {
+      setPagoCapitalUsd(String(Math.min(100, prestamoPagando.saldo_capital_usd)));
+      setPagoInteresUsd(String(intSug));
+    }
+  };
+
+  const confirmarPagoPrestamo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prestamoPagando || !pagoInstId) return;
+    setPagandoPrestamo(true);
+    setError(null);
+    setExito(null);
     try {
-      await solicitarApi(`/api/contabilidad/prestamos/${p.id}/pagar`, {
+      const cap = modalidadPago === "SOLO_INTERES" ? 0 : parseFloat(pagoCapitalUsd || "0") || 0;
+      const inte = parseFloat(pagoInteresUsd || "0") || 0;
+      await solicitarApi(`/api/contabilidad/prestamos/${prestamoPagando.id}/pagar`, {
         method: "POST",
         body: JSON.stringify({
-          monto_capital_usd: parseFloat(capStr || "0") || 0,
-          monto_interes_usd: parseFloat(intStr || "0") || 0,
-          instrumento_pago_id: instrumentos[0].id,
-          referencia: `PAGO-${p.codigo}`,
+          modalidad_pago: modalidadPago,
+          monto_capital_usd: cap,
+          monto_interes_usd: inte,
+          instrumento_pago_id: Number(pagoInstId),
+          referencia: pagoRef.trim() || `PAGO-${prestamoPagando.codigo}`,
         }),
       });
-      setExito(`Pago de préstamo ${p.codigo} contabilizado (Capital 2.2.01 + Intereses 8.1.02).`);
+      setExito(
+        `Pago (${modalidadPago}) de préstamo ${prestamoPagando.codigo} contabilizado (Capital 2.2.01 + Intereses 8.1.02).`
+      );
+      setPrestamoPagando(null);
       await cargarTodo();
     } catch (err) {
       setError(err instanceof ErrorApi ? err.message : "Error al registrar pago.");
+    } finally {
+      setPagandoPrestamo(false);
     }
   };
 
@@ -444,7 +495,7 @@ export default function PaginaContabilidad() {
               {esAdmin && (
                 <form
                   onSubmit={registrarPrestamo}
-                  className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-5"
+                  className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-6"
                 >
                   <input
                     required
@@ -467,6 +518,16 @@ export default function PaginaContabilidad() {
                     value={capitalUsd}
                     onChange={(e) => setCapitalUsd(e.target.value)}
                     placeholder="Capital USD *"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={tasaInteres}
+                    onChange={(e) => setTasaInteres(e.target.value)}
+                    placeholder="Tasa % mensual (ej. 3)"
+                    title="Tasa de interés mensual (%)"
                     className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
                   />
                   <select
@@ -497,6 +558,7 @@ export default function PaginaContabilidad() {
                     <tr>
                       <th className="px-4 py-3">Código / Acreedor</th>
                       <th className="px-4 py-3 text-right">Capital Orig.</th>
+                      <th className="px-4 py-3 text-right">Tasa Mensual</th>
                       <th className="px-4 py-3 text-right">Saldo Capital</th>
                       <th className="px-4 py-3 text-right">Intereses Pag.</th>
                       <th className="px-4 py-3">Estado</th>
@@ -510,6 +572,9 @@ export default function PaginaContabilidad() {
                           <span className="font-mono font-bold text-[#003566]">{p.codigo}</span> · {p.acreedor}
                         </td>
                         <td className="px-4 py-3 text-right">{formatearUsd(p.capital_original_usd)}</td>
+                        <td className="px-4 py-3 text-right font-medium text-slate-700">
+                          {p.tasa_interes_mensual_pct}% / mes
+                        </td>
                         <td className="px-4 py-3 text-right font-bold text-red-700">{formatearUsd(p.saldo_capital_usd)}</td>
                         <td className="px-4 py-3 text-right text-amber-700">{formatearUsd(p.total_intereses_pagados_usd)}</td>
                         <td className="px-4 py-3">
@@ -522,8 +587,8 @@ export default function PaginaContabilidad() {
                             {p.estado === "ACTIVO" && (
                               <button
                                 type="button"
-                                onClick={() => void pagarCuotaPrestamo(p)}
-                                className="rounded-lg bg-[#003566] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                                onClick={() => abrirModalPagoPrestamo(p)}
+                                className="rounded-lg bg-[#003566] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer hover:bg-[#001D3D]"
                               >
                                 Pagar Cuota
                               </button>
@@ -535,6 +600,182 @@ export default function PaginaContabilidad() {
                   </tbody>
                 </table>
               </div>
+
+              {prestamoPagando && (
+                <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+                  <form
+                    onSubmit={confirmarPagoPrestamo}
+                    className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+                  >
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <h3 className="text-base font-bold text-[#001D3D]">
+                          Registrar Pago · {prestamoPagando.codigo}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          {prestamoPagando.acreedor} · Saldo actual:{" "}
+                          <strong className="text-red-700">
+                            {formatearUsd(prestamoPagando.saldo_capital_usd)}
+                          </strong>{" "}
+                          ({prestamoPagando.tasa_interes_mensual_pct}% mensual)
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPrestamoPagando(null)}
+                        className="rounded-lg px-2 py-1 text-xs font-bold text-slate-500 hover:bg-slate-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: "SOLO_INTERES", label: "Solo Intereses", desc: "Capital intacto" },
+                          { id: "CUOTA_COMPLETA", label: "Cuota Programada", desc: "Capital + Interés" },
+                          { id: "ABONO_CAPITAL", label: "Abono a Capital", desc: "Libre o liquidar" },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => cambiarModalidadPago(m.id)}
+                          className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                            modalidadPago === m.id
+                              ? "border-[#003566] bg-[#EDF3FA] text-[#003566]"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{m.label}</div>
+                          <div className="text-[10px] opacity-80">{m.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold text-slate-700">
+                            Abono a Capital (USD)
+                          </label>
+                          {modalidadPago === "ABONO_CAPITAL" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPagoCapitalUsd(String(prestamoPagando.saldo_capital_usd))
+                              }
+                              className="text-[10px] font-bold text-[#003566] hover:underline cursor-pointer"
+                            >
+                              Liquidar saldo total
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={prestamoPagando.saldo_capital_usd}
+                          disabled={modalidadPago === "SOLO_INTERES"}
+                          value={pagoCapitalUsd}
+                          onChange={(e) => setPagoCapitalUsd(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Intereses del Mes (USD)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={pagoInteresUsd}
+                          onChange={(e) => setPagoInteresUsd(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Instrumento de Salida
+                        </label>
+                        <select
+                          required
+                          value={pagoInstId}
+                          onChange={(e) => setPagoInstId(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        >
+                          {instrumentos.map((i) => (
+                            <option key={i.id} value={i.id}>
+                              {i.nombre} ({i.moneda})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Referencia
+                        </label>
+                        <input
+                          type="text"
+                          value={pagoRef}
+                          onChange={(e) => setPagoRef(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                      <span className="text-slate-600">
+                        Total desembolso:{" "}
+                        <strong className="text-[#003566]">
+                          {formatearUsd(
+                            (modalidadPago === "SOLO_INTERES"
+                              ? 0
+                              : parseFloat(pagoCapitalUsd || "0") || 0) +
+                              (parseFloat(pagoInteresUsd || "0") || 0)
+                          )}
+                        </strong>
+                      </span>
+                      <span className="text-slate-600">
+                        Nuevo saldo capital:{" "}
+                        <strong className="text-emerald-700">
+                          {formatearUsd(
+                            Math.max(
+                              0,
+                              prestamoPagando.saldo_capital_usd -
+                                (modalidadPago === "SOLO_INTERES"
+                                  ? 0
+                                  : parseFloat(pagoCapitalUsd || "0") || 0)
+                            )
+                          )}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setPrestamoPagando(null)}
+                        className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={pagandoPrestamo}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#003566] px-5 py-2 text-xs font-bold text-white hover:bg-[#001D3D] disabled:opacity-50"
+                      >
+                        {pagandoPrestamo && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Confirmar Pago
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
             </div>
           )}
 

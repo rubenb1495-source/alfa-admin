@@ -185,8 +185,10 @@ export default function PaginaNuevaVentaPOS() {
   const [copiado, setCopiado] = useState(false);
   const [abriendoPdf, setAbriendoPdf] = useState(false);
 
-  // Panel compacto de Vuelto en Bs por Pago Móvil (a Tasa USDT)
+  // Panel compacto de Vuelto en Bs por Pago Móvil (USDT / BCV / Bs exacto)
   const [darVueltoBs, setDarVueltoBs] = useState(false);
+  const [vueltoTipoTasa, setVueltoTipoTasa] = useState<"USDT" | "BCV" | "BS_EXACTO">("USDT");
+  const [vueltoMontoBsExacto, setVueltoMontoBsExacto] = useState("");
   const [vueltoRecibidoUsd, setVueltoRecibidoUsd] = useState("");
   const [vueltoBanco, setVueltoBanco] = useState("");
   const [vueltoTelefono, setVueltoTelefono] = useState("");
@@ -855,7 +857,15 @@ export default function PaginaNuevaVentaPOS() {
                 activo: true,
                 monto_recibido_usd: montoRecibidoVueltoNum,
                 vuelto_usd: vueltoUsdFinal,
-                tasa_usdt_aplicada: tasaUsdtVuelto,
+                tipo_tasa: vueltoTipoTasa,
+                monto_bs:
+                  vueltoTipoTasa === "BS_EXACTO"
+                    ? Number(vueltoMontoBsExacto || 0)
+                    : null,
+                tasa_usdt_aplicada:
+                  vueltoTipoTasa === "BCV"
+                    ? tasaHoy?.tasa_bcv || tasaUsdtVuelto
+                    : tasaUsdtVuelto,
                 cliente_banco: vueltoBanco.trim(),
                 cliente_telefono: vueltoTelefono.trim(),
                 cliente_cedula: vueltoCedula.trim(),
@@ -2501,6 +2511,40 @@ export default function PaginaNuevaVentaPOS() {
 
                 {darVueltoBs && (
                   <div className="space-y-2.5 pt-2 border-t border-sky-200/80 text-xs">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: "USDT", label: `Tasa USDT (${tasaUsdtUi.toFixed(2)})` },
+                          { id: "BCV", label: `Tasa BCV (${(tasaHoy?.tasa_bcv || 0).toFixed(2)})` },
+                          { id: "BS_EXACTO", label: "Bs Exacto" },
+                        ] as const
+                      ).map((op) => (
+                        <button
+                          key={op.id}
+                          type="button"
+                          onClick={() => setVueltoTipoTasa(op.id)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                            vueltoTipoTasa === op.id
+                              ? "bg-[#003566] text-white border-[#003566]"
+                              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                          }`}
+                        >
+                          {op.label}
+                        </button>
+                      ))}
+                    </div>
+                    {vueltoTipoTasa === "BS_EXACTO" && (
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={vueltoMontoBsExacto}
+                        onChange={(e) => setVueltoMontoBsExacto(e.target.value)}
+                        placeholder="Monto exacto en Bs a devolver"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    )}
                     <div className="grid grid-cols-3 gap-2">
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -2526,10 +2570,16 @@ export default function PaginaNuevaVentaPOS() {
                       </div>
                       <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5">
                         <p className="text-[10px] font-bold uppercase text-emerald-700">
-                          Enviar Bs (USDT {tasaUsdtUi.toFixed(2)})
+                          Enviar Bs ({vueltoTipoTasa === "BS_EXACTO" ? "Exacto" : vueltoTipoTasa})
                         </p>
                         <p className="font-black text-emerald-800">
-                          {formatearBs(vBs)}
+                          {formatearBs(
+                            vueltoTipoTasa === "BS_EXACTO"
+                              ? Number(vueltoMontoBsExacto || 0)
+                              : vueltoTipoTasa === "BCV"
+                                ? redondear2(vUsd * (tasaHoy?.tasa_bcv || 0))
+                                : vBs
+                          )}
                         </p>
                       </div>
                     </div>

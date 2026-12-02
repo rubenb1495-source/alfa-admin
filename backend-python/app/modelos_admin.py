@@ -218,3 +218,24 @@ class AuditLog(Base):
     entidad_id: Mapped[str] = mapped_column(String(60), default="", nullable=False)
     datos_anteriores_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     datos_nuevos_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class PrestamoPersonal(Base):
+    """Préstamos al personal y adelantos de sueldo con saldo descontable en quincena."""
+
+    __tablename__ = "prestamos_personal"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True, nullable=False)
+    tipo: Mapped[str] = mapped_column(String(20), default="PRESTAMO", nullable=False)  # ADELANTO | PRESTAMO
+    fecha: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    monto_original_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    saldo_pendiente_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    estado: Mapped[str] = mapped_column(String(20), default="PENDIENTE", index=True, nullable=False)  # PENDIENTE | PAGADO
+    pago_id: Mapped[int | None] = mapped_column(ForeignKey("pagos.id"), nullable=True)
+    referencia: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    nota: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    creado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    usuario: Mapped["Usuario"] = relationship("Usuario", foreign_keys=[usuario_id])

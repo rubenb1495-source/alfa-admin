@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -220,6 +220,7 @@ class PrestamoCrearEntrada(BaseModel):
 
 class PrestamoPagarEntrada(BaseModel):
     fecha: date | None = None
+    modalidad_pago: Literal["SOLO_INTERES", "CUOTA_COMPLETA", "ABONO_CAPITAL"] | None = None
     monto_capital_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     monto_interes_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     instrumento_pago_id: int
@@ -248,6 +249,9 @@ def listar_prestamos(
             "capital_original_usd": _r2(p.capital_original_usd),
             "saldo_capital_usd": _r2(p.saldo_capital_usd),
             "tasa_interes_mensual_pct": float(p.tasa_interes_mensual_pct),
+            "interes_mensual_sugerido_usd": _r2(
+                (Decimal(p.saldo_capital_usd or 0) * Decimal(p.tasa_interes_mensual_pct or 0)) / Decimal("100")
+            ),
             "total_intereses_pagados_usd": _r2(p.total_intereses_pagados_usd),
             "estado": p.estado,
             "pagos_realizados": len(p.pagos),
@@ -339,10 +343,23 @@ def pagar_cuota_prestamo(
         raise HTTPException(status_code=404, detail="Préstamo no encontrado.")
     if prest.estado != "ACTIVO":
         raise HTTPException(status_code=400, detail="El préstamo no está activo.")
-    total_pago = _q2(datos.monto_capital_usd + datos.monto_interes_usd)
+
+    modalidad = datos.modalidad_pago
+    monto_capital = _q2(datos.monto_capital_usd)
+    monto_interes = _q2(datos.monto_interes_usd)
+
+    if modalidad == "SOLO_INTERES":
+        monto_capital = Decimal("0.00")
+        if monto_interes <= 0:
+            raise HTTPException(status_code=400, detail="En modalidad Solo Intereses el monto de interés debe ser mayor a 0.")
+    elif modalidad == "ABONO_CAPITAL":
+        if monto_capital <= 0:
+            raise HTTPException(status_code=400, detail="En modalidad Abono a Capital debes indicar un monto de capital mayor a 0.")
+
+    total_pago = _q2(monto_capital + monto_interes)
     if total_pago <= 0:
         raise HTTPException(status_code=400, detail="Debes indicar capital o interés mayor a 0.")
-    if datos.monto_capital_usd > prest.saldo_capital_usd + Decimal("0.01"):
+    if monto_capital > prest.saldo_capital_usd + Decimal("0.01"):
         raise HTTPException(status_code=400, detail="El abono a capital excede el saldo pendiente.")
 
     inst = bd.query(InstrumentoFinanciero).filter(InstrumentoFinanciero.id == datos.instrumento_pago_id).first()
@@ -352,6 +369,7 @@ def pagar_cuota_prestamo(
     fecha_op = datos.fecha or obtener_fecha_hoy()
     tasa = _tasa_bcv_hoy(bd)
     monto_origen = _q2(total_pago * tasa) if inst.moneda == MonedaInstrumento.BS.value else total_pago
+    etiqueta_mod = f" [{modalidad}]" if modalidad else ""
 
     pago = Pago(
         instrumento_id=inst.id,
@@ -372,7 +390,7 @@ def pagar_cuota_prestamo(
         categoria="Pago Préstamo (Capital e Intereses)",
         origen_tipo="PRESTAMO_PAGO",
         origen_id=prest.id,
-        nota=f"Pago {prest.codigo}: Capital ${datos.monto_capital_usd} + Interés ${datos.monto_interes_usd}",
+        nota=f"Pago {prest.codigo}{etiqueta_mod}: Capital ${monto_capital} + Interés ${monto_interes}",
     )
     bd.add(pago)
     bd.flush()
@@ -381,8 +399,8 @@ def pagar_cuota_prestamo(
         PrestamoPago(
             prestamo_id=prest.id,
             fecha=fecha_op,
-            monto_capital_usd=_q2(datos.monto_capital_usd),
-            monto_interes_usd=_q2(datos.monto_interes_usd),
+            monto_capital_usd=monto_capital,
+            monto_interes_usd=monto_interes,
             monto_total_usd=total_pago,
             instrumento_pago_id=inst.id,
             pago_id=pago.id,
@@ -390,23 +408,23 @@ def pagar_cuota_prestamo(
         )
     )
 
-    prest.saldo_capital_usd = max(Decimal("0"), _q2(prest.saldo_capital_usd - datos.monto_capital_usd))
-    prest.total_intereses_pagados_usd = _q2(prest.total_intereses_pagados_usd + datos.monto_interes_usd)
+    prest.saldo_capital_usd = max(Decimal("0"), _q2(prest.saldo_capital_usd - monto_capital))
+    prest.total_intereses_pagados_usd = _q2(prest.total_intereses_pagados_usd + monto_interes)
     if prest.saldo_capital_usd == 0:
         prest.estado = "PAGADO"
 
     lineas_p: list[dict[str, Any]] = []
-    if datos.monto_capital_usd > 0:
-        lineas_p.append({"cuenta_codigo": "2.2.01", "debe_usd": datos.monto_capital_usd, "haber_usd": Decimal("0"), "nota": f"Amortización capital {prest.codigo}"})
-    if datos.monto_interes_usd > 0:
-        lineas_p.append({"cuenta_codigo": "8.1.02", "debe_usd": datos.monto_interes_usd, "haber_usd": Decimal("0"), "nota": f"Intereses préstamo {prest.codigo}"})
+    if monto_capital > 0:
+        lineas_p.append({"cuenta_codigo": "2.2.01", "debe_usd": monto_capital, "haber_usd": Decimal("0"), "nota": f"Amortización capital {prest.codigo}"})
+    if monto_interes > 0:
+        lineas_p.append({"cuenta_codigo": "8.1.02", "debe_usd": monto_interes, "haber_usd": Decimal("0"), "nota": f"Intereses préstamo {prest.codigo}"})
     lineas_p.append({"cuenta_codigo": "1.1.01", "debe_usd": Decimal("0"), "haber_usd": total_pago, "nota": f"Salida caja {prest.codigo}"})
 
     crear_asiento_contable(
         bd=bd,
         usuario=usuario_actual,
         fecha_op=fecha_op,
-        descripcion=f"Pago préstamo {prest.codigo} ({prest.acreedor})",
+        descripcion=f"Pago préstamo {prest.codigo}{etiqueta_mod} ({prest.acreedor})",
         origen_tipo="PRESTAMO_PAGO",
         origen_id=pago.id,
         lineas=lineas_p,
@@ -417,11 +435,12 @@ def pagar_cuota_prestamo(
         "PRESTAMOS",
         "PAGAR",
         prest.id,
-        datos_nuevos={"capital_usd": float(datos.monto_capital_usd), "interes_usd": float(datos.monto_interes_usd), "saldo_restante": float(prest.saldo_capital_usd)},
+        datos_nuevos={"modalidad": modalidad or "ESTANDAR", "capital_usd": float(monto_capital), "interes_usd": float(monto_interes), "saldo_restante": float(prest.saldo_capital_usd)},
     )
     bd.commit()
     return {
         "prestamo_id": prest.id,
+        "modalidad_pago": modalidad or "CUOTA_COMPLETA",
         "saldo_capital_usd": _r2(prest.saldo_capital_usd),
         "total_intereses_pagados_usd": _r2(prest.total_intereses_pagados_usd),
         "estado": prest.estado,

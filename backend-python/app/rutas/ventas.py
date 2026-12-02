@@ -789,18 +789,34 @@ def crear_venta(
                 detail="El monto recibido debe ser mayor al total de la venta para registrar un vuelto en Bs.",
             )
 
-        vuelto_pm_tasa_usdt = (
-            Decimal(vuelto_pm_entrada.tasa_usdt_aplicada)
-            if vuelto_pm_entrada.tasa_usdt_aplicada is not None
-            else Decimal(calc["tasa_usdt"] or 0)
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if vuelto_pm_tasa_usdt <= Decimal("0"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Debe existir una Tasa USDT válida del día para calcular el vuelto en Bolívares.",
-            )
-
-        vuelto_pm_bs = (vuelto_pm_usd * vuelto_pm_tasa_usdt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if vuelto_pm_entrada.tipo_tasa == "BS_EXACTO":
+            if vuelto_pm_entrada.monto_bs is None or vuelto_pm_entrada.monto_bs <= Decimal("0"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Indica el monto exacto en Bolívares (Bs) a devolver.",
+                )
+            vuelto_pm_bs = Decimal(vuelto_pm_entrada.monto_bs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            vuelto_pm_tasa_usdt = (vuelto_pm_bs / vuelto_pm_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        elif vuelto_pm_entrada.tipo_tasa == "BCV":
+            vuelto_pm_tasa_usdt = Decimal(calc["tasa_bcv"] or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if vuelto_pm_tasa_usdt <= Decimal("0"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Debe existir una Tasa BCV válida del día para calcular el vuelto en Bolívares.",
+                )
+            vuelto_pm_bs = (vuelto_pm_usd * vuelto_pm_tasa_usdt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            vuelto_pm_tasa_usdt = (
+                Decimal(vuelto_pm_entrada.tasa_usdt_aplicada)
+                if vuelto_pm_entrada.tasa_usdt_aplicada is not None
+                else Decimal(calc["tasa_usdt"] or 0)
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if vuelto_pm_tasa_usdt <= Decimal("0"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Debe existir una Tasa USDT válida del día para calcular el vuelto en Bolívares.",
+                )
+            vuelto_pm_bs = (vuelto_pm_usd * vuelto_pm_tasa_usdt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         vuelto_pm_metodo = (vuelto_pm_entrada.metodo_recibido or "").strip()
         if not vuelto_pm_metodo and calc["pagos"]:
             vuelto_pm_metodo = ", ".join(

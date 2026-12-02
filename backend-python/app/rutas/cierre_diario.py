@@ -167,6 +167,8 @@ def calcular_snapshot_cierre_diario(
 
     total_promo_usd = Decimal("0")
     total_regular_usd = Decimal("0")
+    total_ventas_regular_usd = Decimal("0")
+    cantidad_ventas_regular = 0
     pasillo_cant = 0
     pasillo_usd = Decimal("0")
     lead_cant = 0
@@ -194,8 +196,29 @@ def calcular_snapshot_cierre_diario(
             pasillo_cant += 1
             pasillo_usd += v.total_promo_usd
 
-        # Cashea breakdown
+        # Cashea breakdown + detección de ventas efectivamente cobradas a Precio Regular
         pagos_act = [p for p in v.pagos if not p.anulado]
+        es_venta_regular = any(
+            (
+                p.instrumento is not None
+                and (
+                    (p.instrumento.tipo_precio or "").upper() == "REGULAR"
+                    or (p.moneda or "").upper() == "BS"
+                    or "cashea" in (p.instrumento.nombre or "").lower()
+                )
+            )
+            or (
+                p.cubre_promo_usd is not None
+                and p.cubre_promo_usd > Decimal("0")
+                and p.usd_nominal > p.cubre_promo_usd
+            )
+            for p in pagos_act
+            if p.tipo_movimiento == TipoMovimientoPago.INGRESO.value
+        )
+        if es_venta_regular:
+            cantidad_ventas_regular += 1
+            total_ventas_regular_usd += Decimal(v.total_regular_usd or 0)
+
         pagos_cashea = [
             p for p in pagos_act if p.instrumento and "cashea" in p.instrumento.nombre.lower()
         ]
@@ -256,8 +279,12 @@ def calcular_snapshot_cierre_diario(
             Pago.fecha == fecha_obj,
             Pago.anulado.is_(False),
             Pago.tipo_movimiento == TipoMovimientoPago.INGRESO.value,
-            Pago.tipo_documento != TipoDocumentoPago.COMISION.value,
-            Pago.origen_tipo != "LIQUIDACION_COMISION",
+            Pago.tipo_documento.notin_(
+                (TipoDocumentoPago.COMISION.value, "APERTURA", "TRASLADO_CAJA_ADMIN")
+            ),
+            Pago.origen_tipo.notin_(
+                ("LIQUIDACION_COMISION", "APERTURA", "APERTURA_CAJAS_BANCOS", "TRASLADO_CAJA_ADMIN")
+            ),
         )
     )
     pagos_dia = q_pagos.all()
@@ -639,6 +666,8 @@ def calcular_snapshot_cierre_diario(
             "cantidad_total": len(ventas),
             "total_promo_usd": redondear_usd(total_promo_usd),
             "total_regular_usd": redondear_usd(total_regular_usd),
+            "cantidad_ventas_regular": cantidad_ventas_regular,
+            "total_ventas_regular_usd": redondear_usd(total_ventas_regular_usd),
             "pasillo_cantidad": pasillo_cant,
             "pasillo_usd": redondear_usd(pasillo_usd),
             "lead_cantidad": lead_cant,
@@ -954,3 +983,107 @@ def listar_historial_cierres_diarios(
             }
         )
     return resultado
+
+
+class RecibirCajaEntrada(BaseModel):
+    instrumento_origen_id: int
+    instrumento_destino_id: int
+    monto_origen: Decimal = Field(gt=Decimal("0"))
+    fecha: date | None = None
+    observacion: str = Field(default="", max_length=255)
+
+
+@enrutador.post("/recibir-caja", status_code=status.HTTP_201_CREATED)
+def recibir_caja_administracion(
+    datos: RecibirCajaEntrada,
+    usuario_actual: Usuario = Depends(
+        requerir_roles(RolUsuario.DIRECCION.value, RolUsuario.ADMINISTRACION.value)
+    ),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """
+    Traslada efectivo recibido desde la caja de una tienda hacia la caja de Administración.
+    Registra EGRESO en caja origen e INGRESO en caja destino con tipo_documento='TRASLADO_CAJA_ADMIN'
+    para no distorsionar ingresos ni gastos del cierre diario de la tienda.
+    """
+    from app.modelos_finanzas import EstadoVerificacionPago, InstrumentoFinanciero, MonedaInstrumento
+
+    if datos.instrumento_origen_id == datos.instrumento_destino_id:
+        raise HTTPException(status_code=400, detail="La caja origen y la caja destino deben ser distintas.")
+
+    origen = bd.query(InstrumentoFinanciero).filter(InstrumentoFinanciero.id == datos.instrumento_origen_id).first()
+    destino = bd.query(InstrumentoFinanciero).filter(InstrumentoFinanciero.id == datos.instrumento_destino_id).first()
+    if origen is None or destino is None:
+        raise HTTPException(status_code=404, detail="Instrumento de caja origen o destino no encontrado.")
+    if origen.moneda != destino.moneda:
+        raise HTTPException(status_code=400, detail="Ambos instrumentos deben estar en la misma moneda para recibir caja.")
+
+    fecha_op = datos.fecha or obtener_fecha_hoy()
+    tasa_row = (
+        bd.query(TasaDiaria)
+        .filter(TasaDiaria.fecha <= fecha_op)
+        .order_by(TasaDiaria.fecha.desc())
+        .first()
+    )
+    tasa_bcv = Decimal(tasa_row.tasa_bcv) if tasa_row and tasa_row.tasa_bcv else Decimal("1")
+    tasa_usdt = Decimal(tasa_row.tasa_usdt) if tasa_row and tasa_row.tasa_usdt else tasa_bcv
+    monto_orig = Decimal(datos.monto_origen).quantize(Decimal("0.01"))
+    usd_eq = (
+        (monto_orig / tasa_bcv).quantize(Decimal("0.01"))
+        if origen.moneda == MonedaInstrumento.BS.value and tasa_bcv > 0
+        else monto_orig
+    )
+    ref = f"REC-CAJA-{fecha_op.strftime('%Y%m%d')}-{origen.id}-{destino.id}"
+    nota_base = f"Recepción de caja {origen.nombre} -> {destino.nombre}"
+    if datos.observacion.strip():
+        nota_base += f" · {datos.observacion.strip()}"
+
+    egreso = Pago(
+        instrumento_id=origen.id,
+        fecha=fecha_op,
+        tipo_movimiento=TipoMovimientoPago.EGRESO.value,
+        tipo_documento="TRASLADO_CAJA_ADMIN",
+        monto_moneda_origen=monto_orig,
+        moneda=origen.moneda,
+        tasa_bcv_dia=tasa_bcv,
+        tasa_usdt_dia=tasa_usdt,
+        usd_nominal=usd_eq,
+        usd_real=usd_eq,
+        cubre_promo_usd=usd_eq,
+        referencia=ref,
+        estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+        verificado_por_id=usuario_actual.id,
+        anulado=False,
+        categoria="TRASLADO_CAJA_ADMIN",
+        origen_tipo="TRASLADO_CAJA_ADMIN",
+        nota=nota_base,
+    )
+    ingreso = Pago(
+        instrumento_id=destino.id,
+        fecha=fecha_op,
+        tipo_movimiento=TipoMovimientoPago.INGRESO.value,
+        tipo_documento="TRASLADO_CAJA_ADMIN",
+        monto_moneda_origen=monto_orig,
+        moneda=destino.moneda,
+        tasa_bcv_dia=tasa_bcv,
+        tasa_usdt_dia=tasa_usdt,
+        usd_nominal=usd_eq,
+        usd_real=usd_eq,
+        cubre_promo_usd=usd_eq,
+        referencia=ref,
+        estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+        verificado_por_id=usuario_actual.id,
+        anulado=False,
+        categoria="TRASLADO_CAJA_ADMIN",
+        origen_tipo="TRASLADO_CAJA_ADMIN",
+        nota=nota_base,
+    )
+    bd.add_all([egreso, ingreso])
+    bd.commit()
+    return {
+        "mensaje": f"Caja recibida: {origen.nombre} -> {destino.nombre} ({monto_orig} {origen.moneda}).",
+        "referencia": ref,
+        "monto_origen": float(monto_orig),
+        "moneda": origen.moneda,
+        "usd_equivalente": float(usd_eq),
+    }
