@@ -1172,15 +1172,51 @@ export default function PaginaNuevaVentaPOS() {
 
   return (
     <div ref={inicioPosRef} className="space-y-6 min-w-0">
-      <div>
-        <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2">
-          <ShoppingCart className="w-6 h-6 text-[#003566] shrink-0" />
-          Punto de Venta (POS) · Pagos Mixtos y Servicio Técnico
-        </h2>
-        <p className="text-sm text-slate-500">
-          Combina equipos por serial, repuestos/componentes y mano de obra de
-          servicio técnico con cálculo en vivo de Precio Promo y Regular.
-        </p>
+      {/* Cabecera Hero dinámica del POS */}
+      <div className="rounded-2xl border border-[#003566]/20 bg-gradient-to-r from-blue-50/90 via-white to-slate-50 p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-[#003566] text-white flex items-center justify-center shadow-sm shrink-0">
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                  Punto de Venta (POS) · Pagos Mixtos y Taller
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#003566]/10 text-[#003566] uppercase">
+                  En vivo
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Combina equipos por serial, accesorios y servicio técnico con cálculo instantáneo de Precio Promo y Regular.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {tasaHoy?.tasa_bcv && Number(tasaHoy.tasa_bcv) > 0 && (
+              <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 shadow-2xs text-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-400 mr-1.5">BCV</span>
+                <span className="font-black text-slate-900 tabular-nums">
+                  {formatearBs(tasaHoy.tasa_bcv)}
+                </span>
+              </div>
+            )}
+            {tasaHoy?.tasa_usdt && Number(tasaHoy.tasa_usdt) > 0 && (
+              <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 shadow-2xs text-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-400 mr-1.5">USDT</span>
+                <span className="font-black text-[#003566] tabular-nums">
+                  Bs {Number(tasaHoy.tasa_usdt).toFixed(2)}
+                </span>
+              </div>
+            )}
+            <div className="px-3 py-1.5 rounded-xl bg-[#003566] text-white text-xs font-bold tabular-nums">
+              {carrito.length} {carrito.length === 1 ? "ítem" : "ítems"}
+              {simulacion ? ` · ${formatearUsd(usaCasheaEfectivo ? simulacion.total_regular_usd : simulacion.total_promo_usd)}` : ""}
+            </div>
+          </div>
+        </div>
       </div>
 
       {cotizacionNumero && (
@@ -1203,7 +1239,15 @@ export default function PaginaNuevaVentaPOS() {
         className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0"
       >
         {/* Columna izquierda: Datos, Asesor/Técnico y Carrito */}
-        <div className="lg:col-span-7 min-w-0 overflow-visible bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="lg:col-span-7 min-w-0 overflow-visible bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-5">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <span className="w-6 h-6 rounded-lg bg-blue-50 text-[#003566] text-xs font-black flex items-center justify-center">
+              1
+            </span>
+            <h3 className="text-xs font-black uppercase tracking-wide text-slate-900">
+              Sede, Canal y Modalidad de Entrega
+            </h3>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -2178,11 +2222,16 @@ export default function PaginaNuevaVentaPOS() {
         </div>
 
         {/* Columna derecha: Pagos Mixtos y Simulador */}
-        <div className="lg:col-span-5 min-w-0 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-black uppercase text-slate-800">
-              Métodos de pago
-            </h3>
+        <div className="lg:col-span-5 lg:sticky lg:top-4 min-w-0 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <span className="w-6 h-6 rounded-lg bg-blue-50 text-[#003566] text-xs font-black flex items-center justify-center">
+                2
+              </span>
+              <h3 className="text-xs font-black uppercase tracking-wide text-slate-900">
+                Métodos de Pago y Cuadre
+              </h3>
+            </div>
             <button
               type="button"
               onClick={() =>
@@ -2390,77 +2439,142 @@ export default function PaginaNuevaVentaPOS() {
           </div>
 
           {/* Panel en vivo de cuadre */}
-          {simulacion && (
+          {simulacion && (() => {
+            const objetivo = usaCasheaEfectivo
+              ? Number(simulacion.total_regular_usd || 0)
+              : Number(simulacion.total_promo_usd || 0);
+            const cubierto = usaCasheaEfectivo
+              ? Number(inicialesRegularUsd || 0) + Number(casheaFinanciadoAutoUsd || 0)
+              : Number(simulacion.cubierto_promo_usd || 0);
+            const pctCuadre =
+              objetivo > 0 ? Math.min(100, Math.round((cubierto / objetivo) * 100)) : 0;
+            const esCuadrada = simulacion.estado === "CUADRADA";
+
+            return (
+              <div
+                className={`p-4 rounded-2xl border-2 space-y-2.5 text-xs transition-all duration-200 ${
+                  esCuadrada
+                    ? "bg-gradient-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-300 text-emerald-950 shadow-xs"
+                    : "bg-gradient-to-br from-amber-50 via-white to-sky-50/50 border-amber-300 text-amber-950"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wide opacity-75">
+                    Resumen de Cuadre en Vivo
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                      esCuadrada
+                        ? "bg-emerald-600 text-white"
+                        : "bg-amber-200 text-amber-950"
+                    }`}
+                  >
+                    {esCuadrada ? "✓ CUADRADA" : `${pctCuadre}% CUBIERTO`}
+                  </span>
+                </div>
+
+                <div className="h-2 w-full rounded-full bg-black/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      esCuadrada ? "bg-emerald-500" : "bg-[#003566]"
+                    }`}
+                    style={{ width: `${pctCuadre}%` }}
+                  />
+                </div>
+
+                {usaCasheaEfectivo ? (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex justify-between font-black text-sm tabular-nums">
+                      <span>Total Regular ({simulacion.recargo_porcentaje}%):</span>
+                      <span>{formatearUsd(simulacion.total_regular_usd)}</span>
+                    </div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>Inicial(es) recibida(s):</span>
+                      <span className="font-bold">
+                        {formatearUsd(inicialesRegularUsd)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>Monto Financiado Cashea:</span>
+                      <span className="font-bold">
+                        {formatearUsd(casheaFinanciadoAutoUsd)}
+                        {casheaFinanciadoAutoBs !== null
+                          ? ` (${formatearBs(casheaFinanciadoAutoBs)})`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-current/15 font-black text-sm tabular-nums">
+                      {esCuadrada
+                        ? "✅ Venta CUADRADA (Precio Regular)"
+                        : `Falta ${formatearUsd(simulacion.falta_usd_regular)} USD Regular (${formatearBs(simulacion.falta_bs)})`}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex justify-between font-black text-sm tabular-nums">
+                      <span>Total Promo:</span>
+                      <span className="text-base">{formatearUsd(simulacion.total_promo_usd)}</span>
+                    </div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>Total Regular ({simulacion.recargo_porcentaje}%):</span>
+                      <span className="font-bold">
+                        {formatearUsd(simulacion.total_regular_usd)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between tabular-nums">
+                      <span>Cubierto (equiv. Promo):</span>
+                      <span className="font-bold">
+                        {formatearUsd(simulacion.cubierto_promo_usd)}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-current/15 font-black text-sm tabular-nums">
+                      {esCuadrada
+                        ? "✅ Venta CUADRADA"
+                        : `Falta ${formatearUsd(simulacion.falta_usd_promo)} en divisas o ${formatearBs(simulacion.falta_bs)}`}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Interruptor moderno Cuenta por Cobrar (CON_SALDO) */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setQuedaConSaldo((prev) => !prev)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setQuedaConSaldo((prev) => !prev);
+              }
+            }}
+            className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none transition-all ${
+              quedaConSaldo
+                ? "border-amber-400 bg-amber-50/70"
+                : "border-slate-200 bg-white hover:border-slate-300"
+            }`}
+          >
+            <div>
+              <p className="text-xs font-black text-slate-900">
+                Registrar como Cuenta por Cobrar (CON_SALDO)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Activa esta opción si el cliente deja un saldo pendiente por pagar.
+              </p>
+            </div>
             <div
-              className={`p-4 rounded-xl border-2 space-y-1.5 text-xs ${
-                simulacion.estado === "CUADRADA"
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                  : "bg-amber-50 border-amber-300 text-amber-900"
+              className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${
+                quedaConSaldo ? "bg-amber-500" : "bg-slate-300"
               }`}
             >
-              {usaCasheaEfectivo ? (
-                <>
-                  <div className="flex justify-between font-bold text-sm">
-                    <span>Total Regular ({simulacion.recargo_porcentaje}%):</span>
-                    <span>{formatearUsd(simulacion.total_regular_usd)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Inicial(es) recibida(s):</span>
-                    <span className="font-semibold">
-                      {formatearUsd(inicialesRegularUsd)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Monto Financiado Cashea:</span>
-                    <span className="font-bold">
-                      {formatearUsd(casheaFinanciadoAutoUsd)}
-                      {casheaFinanciadoAutoBs !== null
-                        ? ` (${formatearBs(casheaFinanciadoAutoBs)})`
-                        : ""}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-current/20 font-black text-sm">
-                    {simulacion.estado === "CUADRADA"
-                      ? "✅ Venta CUADRADA (Precio Regular)"
-                      : `Falta ${formatearUsd(simulacion.falta_usd_regular)} USD Regular (${formatearBs(simulacion.falta_bs)})`}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex justify-between font-bold text-sm">
-                    <span>Total Promo:</span>
-                    <span>{formatearUsd(simulacion.total_promo_usd)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Total Regular ({simulacion.recargo_porcentaje}%):</span>
-                    <span className="font-semibold">
-                      {formatearUsd(simulacion.total_regular_usd)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Cubierto (equiv. Promo):</span>
-                    <span className="font-bold">
-                      {formatearUsd(simulacion.cubierto_promo_usd)}
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t border-current/20 font-black text-sm">
-                    {simulacion.estado === "CUADRADA"
-                      ? "✅ Venta CUADRADA"
-                      : `Falta ${formatearUsd(simulacion.falta_usd_promo)} en divisas o ${formatearBs(simulacion.falta_bs)}`}
-                  </div>
-                </>
-              )}
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                  quedaConSaldo ? "translate-x-5" : "translate-x-0"
+                }`}
+              />
             </div>
-          )}
-
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
-            <input
-              type="checkbox"
-              checked={quedaConSaldo}
-              onChange={(e) => setQuedaConSaldo(e.target.checked)}
-            />
-            Permitir registrar como Cuenta por Cobrar (CON_SALDO)
-          </label>
+          </div>
 
           {/* Panel compacto: Dar vuelto en Bs (Pago Móvil a Tasa USDT) */}
           {(() => {
