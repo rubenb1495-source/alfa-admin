@@ -3,6 +3,6 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 export default function RedirectNomina() {
   const router = useRouter();
-  useEffect(() => { router.replace("/dashboard/administracion?tab=nomina"); }, [router]);
+  useEffect(() => { router.replace("/dashboard/laboral?tab=nomina"); }, [router]);
   return null;
 }

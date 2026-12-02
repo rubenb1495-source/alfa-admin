@@ -70,6 +70,14 @@ export default function PaginaGestionContable() {
   const permitido = Boolean(usuario && (esRolAdministrativo(usuario.rol) || usuario.rol === "DIRECTOR"));
 
   const [tab, setTab] = useState("balance");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && ["balance", "pnl", "diario", "activos"].includes(t)) {
+      setTab(t);
+    }
+  }, []);
   const hoy = fechaHoyCaracas();
   const [desde, setDesde] = useState(`${hoy.slice(0, 7)}-01`);
   const [hasta, setHasta] = useState(hoy);

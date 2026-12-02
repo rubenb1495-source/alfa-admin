@@ -387,12 +387,6 @@ export default function DisenoDashboard({
       titulo: "Finanzas",
       enlaces: [
         {
-          href: "/dashboard/administracion",
-          etiqueta: "Depto. Administración",
-          icono: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
-        },
-        {
           href: "/dashboard/finanzas/tesoreria",
           etiqueta: "Tesorería y Divisas",
           icono: <ArrowLeftRight className="w-4 h-4 shrink-0" />,
@@ -414,18 +408,6 @@ export default function DisenoDashboard({
           visible: esAdmin,
         },
         {
-          href: "/dashboard/contabilidad",
-          etiqueta: "Contabilidad y Balance",
-          icono: <BarChart3 className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
-        },
-        {
-          href: "/dashboard/finanzas/estados-financieros",
-          etiqueta: "Estados Financieros",
-          icono: <TrendingUp className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
-        },
-        {
           href: "/dashboard/finanzas/prestamos",
           etiqueta: "Préstamos",
           icono: <CreditCard className="w-4 h-4 shrink-0" />,
@@ -438,28 +420,10 @@ export default function DisenoDashboard({
           visible: esAdmin || esDirector,
         },
         {
-          href: "/dashboard/finanzas/fiscal",
-          etiqueta: "Fiscal · SENIAT",
-          icono: <Receipt className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
-        },
-        {
-          href: "/dashboard/finanzas/nomina",
-          etiqueta: "Nómina y Laboral",
-          icono: <Users className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
-        },
-        {
           href: "/dashboard/finanzas/activos-fijos",
           etiqueta: "Activos Fijos",
           icono: <Building2 className="w-4 h-4 shrink-0" />,
           visible: esAdmin,
-        },
-        {
-          href: "/dashboard/finanzas/auditoria",
-          etiqueta: "Auditoría Interna",
-          icono: <Shield className="w-4 h-4 shrink-0" />,
-          visible: esAdmin || esDirector,
         },
         {
           href: "/dashboard/finanzas/pagos",

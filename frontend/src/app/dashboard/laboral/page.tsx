@@ -75,6 +75,14 @@ export default function PaginaGestionLaboral() {
   const permitido = Boolean(usuario && (esAdmin || usuario.rol === "DIRECTOR"));
 
   const [tab, setTab] = useState("fichas");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && ["fichas", "nomina", "deudas", "comisiones"].includes(t)) {
+      setTab(t);
+    }
+  }, []);
   const [personal, setPersonal] = useState<PersonalLaboral[]>([]);
   const [deudas, setDeudas] = useState<DeudasResp | null>(null);
   const [instrumentos, setInstrumentos] = useState<InstrumentoSimple[]>([]);
