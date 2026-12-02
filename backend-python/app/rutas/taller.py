@@ -840,6 +840,10 @@ def obtener_resumen_tecnico(
     comision_servicios = Decimal("0.00")
     detalle_servicios: list[dict[str, Any]] = []
     for c in casos_st:
+        # Si el caso ya está unido/facturado en una Nota de Venta POS (venta_id),
+        # su comisión 50% ya se contabiliza desde la venta POS (evita duplicidad).
+        if getattr(c, "venta_id", None) is not None:
+            continue
         pres_aprobado = next((p for p in c.presupuestos if p.aprobado_cliente is True), None)
         if pres_aprobado is None:
             continue

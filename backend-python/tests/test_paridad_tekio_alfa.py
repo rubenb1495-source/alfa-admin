@@ -328,3 +328,80 @@ def test_vueltos_pm_tasa_bcv_y_bs_exacto(entorno):
     pagado = r_pay.json().get("vuelto", r_pay.json())
     assert pagado["vuelto_bs"] == 555.0
     assert pagado["tasa_usdt_aplicada"] == 55.5
+
+
+def test_compras_transito_financiamiento_mixto_y_recepcion(entorno):
+    """Valida compra EN_TRANSITO (1.1.06) con financiamiento mixto Contado+Crédito+Préstamo y recepción física."""
+    cliente: TestClient = entorno["cliente"]
+    inst1_id: int = entorno["inst1_id"]
+    suc_id: int = entorno["suc_id"]
+    hdr = _login_admin(cliente)
+
+    r_art = cliente.post(
+        "/api/catalogo",
+        headers=hdr,
+        json={
+            "sku": "EQ-TRN-300",
+            "descripcion": "Laptop Dell Latitude 5420",
+            "tipo": "EQUIPO",
+            "categoria": "Laptop",
+            "costo_referencia_usd": 300.0,
+            "precio_promo_usd": 450.0,
+        },
+    )
+    assert r_art.status_code == 201, r_art.text
+
+    r_ing = cliente.post(
+        "/api/logistica/ingresos",
+        headers=hdr,
+        json={
+            "tipo_ingreso": "COMPRA_INTERNACIONAL",
+            "proveedor_nombre": "Miami Tech Wholesale",
+            "almacen_destino_id": suc_id,
+            "referencia_factura": "INV-MIAMI-001",
+            "recibida": False,
+            "pagos_compra": [
+                {"tipo": "CONTADO", "monto_usd": 100.0, "instrumento_id": inst1_id, "referencia": "ZELLE-100"},
+                {"tipo": "CREDITO", "monto_usd": 150.0, "referencia": "CRED-150", "descripcion": "30 días"},
+                {"tipo": "PRESTAMO", "monto_usd": 50.0, "descripcion": "Socio Financista"},
+            ],
+            "items": [
+                {
+                    "sku": "EQ-TRN-300",
+                    "serial": "SN-TRN-5420-01",
+                    "cantidad": 1,
+                    "costo_unitario_usd": 300.0,
+                    "precio_venta_usd": 450.0,
+                }
+            ],
+        },
+    )
+    assert r_ing.status_code == 201, r_ing.text
+    ing = r_ing.json()
+    assert ing["estado"] == "EN_TRANSITO"
+    compra_id = ing["id"]
+
+    # Balance General antes de recibir: 1.1.06 == $300.00 y ecuación cuadrada
+    r_bal1 = cliente.get("/api/contabilidad/balance-general", headers=hdr)
+    assert r_bal1.status_code == 200, r_bal1.text
+    bal1 = r_bal1.json()
+    assert bal1["ecuacion_cuadrada"] is True
+    act1 = {a["codigo"]: a["saldo_usd"] for a in bal1["activos"]["detalle"]}
+    assert act1["1.1.06"] == 300.0
+
+    # Recibir físicamente la compra en almacén (reclasifica 1.1.06 -> 1.1.04)
+    r_rec = cliente.post(f"/api/logistica/compras/{compra_id}/recibir", headers=hdr)
+    assert r_rec.status_code == 200, r_rec.text
+    rec = r_rec.json()
+    assert rec["estado"] == "RECIBIDA"
+    assert rec["equipos_recibidos"] == 1
+    assert rec["reclasificado_usd"] == 300.0
+
+    # Balance General tras recepción: 1.1.06 == $0.00, 1.1.04 >= $300.00 y ecuación cuadrada
+    r_bal2 = cliente.get("/api/contabilidad/balance-general", headers=hdr)
+    assert r_bal2.status_code == 200, r_bal2.text
+    bal2 = r_bal2.json()
+    assert bal2["ecuacion_cuadrada"] is True
+    act2 = {a["codigo"]: a["saldo_usd"] for a in bal2["activos"]["detalle"]}
+    assert act2["1.1.06"] == 0.0
+    assert act2["1.1.04"] >= 300.0

@@ -279,6 +279,9 @@ class ItemIngresoEntrada(BaseModel):
         return v
 
 
+from app.esquemas_logistica import PagoCompraEntrada
+
+
 class IngresoInventarioCrearEntrada(BaseModel):
     tipo_ingreso: str = Field(pattern="^(COMPRA_NACIONAL|COMPRA_INTERNACIONAL|CONSIGNACION)$")
     proveedor_nombre: str = Field(min_length=2, max_length=160)
@@ -288,6 +291,8 @@ class IngresoInventarioCrearEntrada(BaseModel):
     costo_flete_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     costo_aduana_otros_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     tracking_guia: str = Field(default="", max_length=120)
+    recibida: bool = True
+    pagos_compra: list[PagoCompraEntrada] = Field(default_factory=list)
     items: list[ItemIngresoEntrada] = Field(min_length=1)
 
     @field_validator("referencia_factura", "observaciones", "tracking_guia", mode="before")
@@ -333,6 +338,8 @@ def _ejecutar_ingreso_inventario(
     costo_aduana_otros_usd: Decimal,
     tracking_guia: str,
     items_normalizados: list[dict[str, Any]],
+    recibida: bool = True,
+    pagos_compra: list[PagoCompraEntrada] | None = None,
 ) -> dict[str, Any]:
     prefijo_mapa = {
         "COMPRA_NACIONAL": "CN",
@@ -373,12 +380,16 @@ def _ejecutar_ingreso_inventario(
             + (f" | {nota_compuesta}" if nota_compuesta else "")
         )
 
+    es_en_transito = not recibida
+    estado_compra_ini = "EN_TRANSITO" if es_en_transito else EstadoCompra.RECIBIDA.value
+    fecha_hoy_ing = obtener_fecha_hoy()
+
     compra = Compra(
         numero_compra=numero_compra,
         origen=tipo_ingreso,
-        fecha=obtener_fecha_hoy(),
+        fecha=fecha_hoy_ing,
         factura_orden=referencia_factura.strip(),
-        estado=EstadoCompra.RECIBIDA.value,
+        estado=estado_compra_ini,
         proveedor_nombre=proveedor_nombre.strip(),
         tracking_guia=tracking_guia.strip(),
         monto_mercancia_usd=subtotal_items,
@@ -392,6 +403,8 @@ def _ejecutar_ingreso_inventario(
 
     equipos_creados = 0
     productos_creados = 0
+    costo_eq_total = Decimal("0.00")
+    costo_comp_total = Decimal("0.00")
     es_consignacion = tipo_ingreso == "CONSIGNACION"
     ahora = datetime.now(timezone.utc)
 
@@ -410,10 +423,15 @@ def _ejecutar_ingreso_inventario(
             if item.get("precio_venta_usd") is not None
             else precio_catalogo
         )
-        estado_inicial: str = item.get("estado_inicial") or EstadoEquipo.PENDIENTE_REVISION.value
+        estado_inicial: str = (
+            EstadoEquipo.EN_TRANSITO.value
+            if es_en_transito
+            else (item.get("estado_inicial") or EstadoEquipo.PENDIENTE_REVISION.value)
+        )
         nota_item: str = item.get("nota") or ""
 
         if serial:
+            costo_eq_total += costo_unit + prorrateo_unitario
             equipo = Equipo(
                 serial=serial,
                 articulo_id=articulo.id,
@@ -430,8 +448,8 @@ def _ejecutar_ingreso_inventario(
                 es_consignacion=es_consignacion,
                 consignante_nombre=proveedor_nombre.strip() if es_consignacion else "",
                 costo_acordado_usd=costo_unit if es_consignacion else None,
-                recibido_por_id=usuario.id,
-                fecha_recepcion=ahora,
+                recibido_por_id=usuario.id if recibida else None,
+                fecha_recepcion=ahora if recibida else None,
                 nota=nota_item,
             )
             bd.add(equipo)
@@ -445,50 +463,71 @@ def _ejecutar_ingreso_inventario(
                     nota_tecnica=f"Ingreso {numero_compra} ({tipo_ingreso})",
                 )
             )
-            bd.add(
-                MovimientoInventario(
-                    tipo=TipoMovimientoInventario.COMPRA.value,
-                    articulo_id=articulo.id,
-                    equipo_id=equipo.id,
-                    sucursal_id=almacen_destino.id,
-                    cantidad=1,
-                    costo_unitario_usd=costo_unit + prorrateo_unitario,
-                    documento_ref=numero_compra,
-                    motivo=f"Ingreso {tipo_ingreso} - {proveedor_nombre.strip()}",
-                    usuario_id=usuario.id,
+            if recibida:
+                bd.add(
+                    MovimientoInventario(
+                        tipo=TipoMovimientoInventario.COMPRA.value,
+                        articulo_id=articulo.id,
+                        equipo_id=equipo.id,
+                        sucursal_id=almacen_destino.id,
+                        cantidad=1,
+                        costo_unitario_usd=costo_unit + prorrateo_unitario,
+                        documento_ref=numero_compra,
+                        motivo=f"Ingreso {tipo_ingreso} - {proveedor_nombre.strip()}",
+                        usuario_id=usuario.id,
+                    )
                 )
-            )
             equipos_creados += 1
         else:
+            costo_comp_total += (costo_unit + prorrateo_unitario) * cantidad
             bd.add(
                 CompraComponente(
                     compra_id=compra.id,
                     articulo_id=articulo.id,
                     cantidad=cantidad,
-                    cantidad_recibida=cantidad,
+                    cantidad_recibida=cantidad if recibida else 0,
                     costo_unitario_usd=costo_unit,
                     costo_flete_unitario_usd=prorrateo_unitario,
                 )
             )
-            bd.add(
-                MovimientoInventario(
-                    tipo=TipoMovimientoInventario.COMPRA.value,
-                    articulo_id=articulo.id,
-                    equipo_id=None,
-                    sucursal_id=almacen_destino.id,
-                    cantidad=cantidad,
-                    costo_unitario_usd=costo_unit + prorrateo_unitario,
-                    documento_ref=numero_compra,
-                    motivo=f"Ingreso {tipo_ingreso} - {proveedor_nombre.strip()}",
-                    usuario_id=usuario.id,
+            if recibida:
+                bd.add(
+                    MovimientoInventario(
+                        tipo=TipoMovimientoInventario.COMPRA.value,
+                        articulo_id=articulo.id,
+                        equipo_id=None,
+                        sucursal_id=almacen_destino.id,
+                        cantidad=cantidad,
+                        costo_unitario_usd=costo_unit + prorrateo_unitario,
+                        documento_ref=numero_compra,
+                        motivo=f"Ingreso {tipo_ingreso} - {proveedor_nombre.strip()}",
+                        usuario_id=usuario.id,
+                    )
                 )
-            )
             productos_creados += cantidad
+
+    if not es_consignacion and ((pagos_compra and len(pagos_compra) > 0) or es_en_transito):
+        from app.rutas.logistica import contabilizar_compra_y_financiamiento
+
+        contabilizar_compra_y_financiamiento(
+            bd=bd,
+            usuario=usuario,
+            compra=compra,
+            fecha_op=fecha_hoy_ing,
+            es_en_transito=es_en_transito,
+            llega_preparada=False,
+            costo_eq_total=costo_eq_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            costo_comp_total=costo_comp_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            total_inv_compra=total_compra.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            pagos_compra=pagos_compra or [],
+            proveedor_nombre=compra.proveedor_nombre or "",
+        )
 
     bd.commit()
     return {
         "id": compra.id,
         "codigo": numero_compra,
+        "estado": compra.estado,
         "tipo_ingreso": tipo_ingreso,
         "proveedor_nombre": compra.proveedor_nombre,
         "almacen_destino": almacen_destino.nombre,
@@ -633,6 +672,8 @@ def crear_ingreso_inventario(
         costo_aduana_otros_usd=datos.costo_aduana_otros_usd,
         tracking_guia=datos.tracking_guia,
         items_normalizados=items_norm,
+        recibida=datos.recibida,
+        pagos_compra=datos.pagos_compra,
     )
 
 

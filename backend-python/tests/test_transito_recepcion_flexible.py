@@ -99,10 +99,10 @@ def test_lote_en_transito_sin_seriales_y_recepcion_flexible_prorrateo_contabilid
     assert len(as_trn) == 1
     assert as_trn[0]["total_debe_usd"] == as_trn[0]["total_haber_usd"] == 770.0
 
-    # Balance General incluye el lote en 1.1.04
+    # Balance General incluye el lote en 1.1.06 (Inventario en Tránsito)
     bal1 = client.get("/api/contabilidad/balance-general", headers=headers).json()
-    a1104 = next(x for x in bal1["activos"]["detalle"] if x["codigo"] == "1.1.04")
-    assert a1104["saldo_usd"] >= 770.0
+    a1106 = next(x for x in bal1["activos"]["detalle"] if x["codigo"] == "1.1.06")
+    assert a1106["saldo_usd"] >= 770.0
 
     it_eq = next(i for i in lote["items"] if i["tipo_item"] == "EQUIPO")
     it_comp = next(i for i in lote["items"] if i["tipo_item"] == "COMPONENTE")

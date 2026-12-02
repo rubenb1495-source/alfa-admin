@@ -109,6 +109,15 @@ class ComponenteCompraEntrada(BaseModel):
     ubicacion_id: int | None = None
 
 
+class PagoCompraEntrada(BaseModel):
+    tipo: str = Field(default="CONTADO", max_length=20)  # CONTADO | CREDITO | PRESTAMO
+    monto_usd: Decimal = Field(gt=0)
+    instrumento_id: int | None = None
+    prestamo_id: int | None = None
+    referencia: str = Field(default="", max_length=100)
+    descripcion: str = Field(default="", max_length=255)
+
+
 class CompraCrearEntrada(BaseModel):
     origen: OrigenCompra
     proveedor_id: int | None = None
@@ -118,9 +127,11 @@ class CompraCrearEntrada(BaseModel):
     envio_usd: Decimal = Field(default=Decimal("0"), ge=0)
     otros_gastos_usd: Decimal = Field(default=Decimal("0"), ge=0)
     llega_preparada: bool = False
+    recibida: bool | None = None
     nota: str = Field(default="", max_length=1000)
     equipos: list[EquipoCompraEntrada] = Field(default_factory=list)
     componentes: list[ComponenteCompraEntrada] = Field(default_factory=list)
+    pagos_compra: list[PagoCompraEntrada] = Field(default_factory=list)
 
 
 class FilaValidacionArchivo(BaseModel):

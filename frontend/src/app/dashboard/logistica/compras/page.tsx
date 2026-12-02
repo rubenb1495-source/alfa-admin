@@ -115,6 +115,20 @@ export default function PaginaComprasIngresos() {
   const [costoFleteUsd, setCostoFleteUsd] = useState("0");
   const [costoAduanaUsd, setCostoAduanaUsd] = useState("0");
   const [trackingGuia, setTrackingGuia] = useState("");
+  const [recibida, setRecibida] = useState(true);
+  const [instrumentos, setInstrumentos] = useState<{ id: number; nombre: string; moneda: string }[]>([]);
+  const [prestamosActivos, setPrestamosActivos] = useState<{ id: number; codigo: string; acreedor: string; saldo_capital_usd: number }[]>([]);
+  const [pagosCompra, setPagosCompra] = useState<
+    {
+      tipo: "CONTADO" | "CREDITO" | "PRESTAMO";
+      monto_usd: string;
+      instrumento_id: string;
+      prestamo_id: string;
+      referencia: string;
+      descripcion: string;
+    }[]
+  >([]);
+  const [recibiendoId, setRecibiendoId] = useState<number | null>(null);
   const [items, setItems] = useState<FilaItemIngreso[]>([crearFilaVacia()]);
   const [guardando, setGuardando] = useState(false);
 
@@ -122,14 +136,18 @@ export default function PaginaComprasIngresos() {
     setCargando(true);
     setError(null);
     try {
-      const [respIng, respSuc, respCat] = await Promise.all([
+      const [respIng, respSuc, respCat, respInst, respPres] = await Promise.all([
         solicitarApi<IngresoResumen[]>(`/api/logistica/ingresos?tipo_ingreso=${tab}`),
         solicitarApi<Sucursal[]>("/api/sucursales"),
         solicitarApi<CatalogoPaginado>("/api/catalogo?por_pagina=200"),
+        solicitarApi<{ id: number; nombre: string; moneda: string }[]>("/api/finanzas/instrumentos").catch(() => []),
+        solicitarApi<{ id: number; codigo: string; acreedor: string; saldo_capital_usd: number; estado?: string }[]>("/api/contabilidad/prestamos").catch(() => []),
       ]);
       setIngresos(respIng);
       setSucursales(respSuc);
       setCatalogo(respCat.elementos);
+      setInstrumentos(respInst);
+      setPrestamosActivos(respPres.filter((p) => !p.estado || p.estado === "ACTIVO"));
       if (!almacenDestinoId && respSuc.length > 0) {
         setAlmacenDestinoId(String(respSuc[0].id));
       }
@@ -270,7 +288,27 @@ export default function PaginaComprasIngresos() {
 
     setGuardando(true);
     try {
-      const resp = await solicitarApi<{ codigo: string; total_unidades: number }>(
+      const pagosPayload =
+        tab !== "CONSIGNACION"
+          ? pagosCompra
+              .filter((p) => parseNumero(p.monto_usd) > 0)
+              .map((p) => ({
+                tipo: p.tipo,
+                monto_usd: parseNumero(p.monto_usd),
+                instrumento_id:
+                  p.tipo === "CONTADO" && p.instrumento_id
+                    ? Number(p.instrumento_id)
+                    : null,
+                prestamo_id:
+                  p.tipo === "PRESTAMO" && p.prestamo_id
+                    ? Number(p.prestamo_id)
+                    : null,
+                referencia: p.referencia.trim(),
+                descripcion: p.descripcion.trim(),
+              }))
+          : [];
+
+      const resp = await solicitarApi<{ codigo: string; total_unidades: number; estado?: string }>(
         "/api/logistica/ingresos",
         {
           method: "POST",
@@ -285,12 +323,14 @@ export default function PaginaComprasIngresos() {
             costo_aduana_otros_usd:
               tab === "COMPRA_INTERNACIONAL" ? parseNumero(costoAduanaUsd) : 0,
             tracking_guia: tab === "COMPRA_INTERNACIONAL" ? trackingGuia.trim() : "",
+            recibida: tab === "CONSIGNACION" ? true : recibida,
+            pagos_compra: pagosPayload,
             items: itemsLimpios,
           }),
         }
       );
       setExito(
-        `Ingreso ${resp.codigo} registrado correctamente (${resp.total_unidades} unidades).`
+        `Ingreso ${resp.codigo} registrado correctamente (${resp.total_unidades} unidades${resp.estado === "EN_TRANSITO" ? " · En Tránsito 1.1.06" : ""}).`
       );
       setProveedorNombre("");
       setReferenciaFactura("");
@@ -298,6 +338,8 @@ export default function PaginaComprasIngresos() {
       setCostoFleteUsd("0");
       setCostoAduanaUsd("0");
       setTrackingGuia("");
+      setRecibida(true);
+      setPagosCompra([]);
       setItems([crearFilaVacia()]);
       setMostrarForm(false);
       void cargarDatos();
@@ -307,6 +349,32 @@ export default function PaginaComprasIngresos() {
       );
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const recibirCompraEnAlmacen = async (ing: IngresoResumen) => {
+    setRecibiendoId(ing.id);
+    setError(null);
+    setExito(null);
+    try {
+      const resp = await solicitarApi<{
+        numero_compra: string;
+        equipos_recibidos: number;
+        componentes_recibidos: number;
+        reclasificado_usd: number;
+      }>(`/api/logistica/compras/${ing.id}/recibir`, { method: "POST" });
+      setExito(
+        `Compra ${resp.numero_compra} recibida en almacén (${resp.equipos_recibidos} eq., ${resp.componentes_recibidos} prod. · Reclasificado desde 1.1.06: ${formatearUsd(resp.reclasificado_usd)}).`
+      );
+      void cargarDatos();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo recibir la compra en almacén."
+      );
+    } finally {
+      setRecibiendoId(null);
     }
   };
 
@@ -695,6 +763,189 @@ export default function PaginaComprasIngresos() {
             </div>
           </div>
 
+          {/* Estado de Recepción (En Tránsito 1.1.06 vs Recibida) + Financiamiento Mixto */}
+          {tab !== "CONSIGNACION" && (
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-black uppercase text-[#001D3D]">
+                    Estado de Recepción y Financiamiento Mixto
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Si la mercancía aún no llega al almacén, regístrala En Tránsito (cuenta 1.1.06) y recíbela al llegar.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-300 bg-white p-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setRecibida(true)}
+                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                      recibida
+                        ? "bg-[#003566] text-white"
+                        : "text-slate-600 hover:text-[#001D3D]"
+                    }`}
+                  >
+                    Recibida en Almacén
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecibida(false)}
+                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                      !recibida
+                        ? "bg-amber-600 text-white"
+                        : "text-slate-600 hover:text-[#001D3D]"
+                    }`}
+                  >
+                    En Tránsito (1.1.06)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#001D3D]">
+                    Tramos de Pago / Financiamiento (Opcional: Contado, Crédito Proveedor o Préstamo)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPagosCompra((prev) => [
+                        ...prev,
+                        {
+                          tipo: "CONTADO",
+                          monto_usd: "",
+                          instrumento_id: instrumentos[0] ? String(instrumentos[0].id) : "",
+                          prestamo_id: "",
+                          referencia: "",
+                          descripcion: "",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#EDF3FA] px-2.5 py-1 text-xs font-bold text-[#003566] hover:bg-sky-100 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar tramo
+                  </button>
+                </div>
+
+                {pagosCompra.map((pc, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 items-center"
+                  >
+                    <select
+                      value={pc.tipo}
+                      onChange={(e) =>
+                        setPagosCompra((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? { ...row, tipo: e.target.value as "CONTADO" | "CREDITO" | "PRESTAMO" }
+                              : row
+                          )
+                        )
+                      }
+                      className="sm:col-span-2 rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold"
+                    >
+                      <option value="CONTADO">Contado</option>
+                      <option value="CREDITO">Crédito Prov.</option>
+                      <option value="PRESTAMO">Préstamo</option>
+                    </select>
+
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      placeholder="Monto USD"
+                      value={pc.monto_usd}
+                      onChange={(e) =>
+                        setPagosCompra((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, monto_usd: e.target.value } : row))
+                        )
+                      }
+                      className="sm:col-span-2 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold"
+                    />
+
+                    {pc.tipo === "CONTADO" ? (
+                      <select
+                        value={pc.instrumento_id}
+                        onChange={(e) =>
+                          setPagosCompra((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, instrumento_id: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="sm:col-span-3 rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Selecciona caja/banco...</option>
+                        {instrumentos.map((inst) => (
+                          <option key={inst.id} value={String(inst.id)}>
+                            {inst.nombre} ({inst.moneda})
+                          </option>
+                        ))}
+                      </select>
+                    ) : pc.tipo === "PRESTAMO" ? (
+                      <select
+                        value={pc.prestamo_id}
+                        onChange={(e) =>
+                          setPagosCompra((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, prestamo_id: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="sm:col-span-3 rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Nuevo préstamo automático</option>
+                        {prestamosActivos.map((pr) => (
+                          <option key={pr.id} value={String(pr.id)}>
+                            {pr.codigo} · {pr.acreedor} ({formatearUsd(pr.saldo_capital_usd)})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Nota crédito proveedor"
+                        value={pc.descripcion}
+                        onChange={(e) =>
+                          setPagosCompra((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, descripcion: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="sm:col-span-3 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="Referencia"
+                      value={pc.referencia}
+                      onChange={(e) =>
+                        setPagosCompra((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, referencia: e.target.value } : row))
+                        )
+                      }
+                      className="sm:col-span-4 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPagosCompra((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="sm:col-span-1 flex justify-center rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
             <div className="text-sm text-slate-700">
               Total del Ingreso:{" "}
@@ -748,6 +999,7 @@ export default function PaginaComprasIngresos() {
                   )}
                   <th className="px-4 py-3 text-center">Equipos / Prod.</th>
                   <th className="px-4 py-3 text-right">Total USD</th>
+                  <th className="px-4 py-3">Estado / Acción</th>
                   <th className="px-4 py-3">Registrado por</th>
                 </tr>
               </thead>
@@ -782,6 +1034,30 @@ export default function PaginaComprasIngresos() {
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-[#001D3D]">
                       {formatearUsd(ing.total_compra_usd)}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {ing.estado === "EN_TRANSITO" || ing.estado === "PENDIENTE" ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            EN TRÁNSITO
+                          </span>
+                          <button
+                            type="button"
+                            disabled={recibiendoId === ing.id}
+                            onClick={() => void recibirCompraEnAlmacen(ing)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                          >
+                            {recibiendoId === ing.id && (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            )}
+                            Recibir en Almacén
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          {ing.estado || "RECIBIDA"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {ing.registrado_por || "—"}

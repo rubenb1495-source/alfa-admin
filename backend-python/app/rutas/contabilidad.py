@@ -476,25 +476,38 @@ def obtener_balance_general(
         Decimal("0"),
     )
 
-    # 1.1.03 / 1.1.04 Inventario Equipos
+    # 1.1.03 / 1.1.04 / 1.1.06 Inventario Equipos (Disponibles vs En Preparación vs En Tránsito)
     equipos = bd.query(Equipo).filter(Equipo.estado.notin_([EstadoEquipo.VENDIDO.value, EstadoEquipo.CEMENTERIO.value])).all()
     inv_disp_usd = Decimal("0")
     inv_prep_usd = Decimal("0")
+    inv_transito_usd = Decimal("0")
     for e in equipos:
         costo_e = Decimal(e.costo_compra_usd or 0) + Decimal(e.costo_flete_usd or 0) + Decimal(e.costo_taller_usd or 0)
         if e.estado == EstadoEquipo.LISTO.value:
             inv_disp_usd += costo_e
+        elif e.estado == EstadoEquipo.EN_TRANSITO.value:
+            inv_transito_usd += costo_e
         else:
             inv_prep_usd += costo_e
 
-    # Sumar Lotes en Tránsito (sin serializar aún) a 1.1.04
-    from app.modelos_logistica import LoteTransito
+    # Sumar Lotes en Tránsito (sin serializar aún) y componentes pendientes de recepción a 1.1.06
+    from app.modelos_logistica import Compra, CompraComponente, LoteTransito
 
     lotes_trn_usd = sum(
         (Decimal(lt.total_en_transito_usd or 0) for lt in bd.query(LoteTransito).filter(LoteTransito.estado == "EN_TRANSITO").all()),
         Decimal("0"),
     )
-    inv_prep_usd += lotes_trn_usd
+    comps_trn_usd = sum(
+        (
+            Decimal(cc.costo_unitario_usd or 0) * max(0, int(cc.cantidad or 0) - int(cc.cantidad_recibida or 0))
+            for cc in bd.query(CompraComponente)
+            .join(Compra, CompraComponente.compra_id == Compra.id)
+            .filter(Compra.estado.in_(["EN_TRANSITO", "PENDIENTE"]))
+            .all()
+        ),
+        Decimal("0"),
+    )
+    inv_transito_usd += lotes_trn_usd + comps_trn_usd
 
     # 1.1.05 Inventario Componentes
     movs_c = (
@@ -519,7 +532,7 @@ def obtener_balance_general(
         meses = max(0, int((hoy - af.fecha_compra).days / 30))
         activos_fijos_usd += max(Decimal("0"), af.costo_usd - min(af.costo_usd, dep_m * Decimal(meses)))
 
-    total_activos = cajas_usd + cxc_usd + inv_disp_usd + inv_prep_usd + inv_comp_usd + activos_fijos_usd
+    total_activos = cajas_usd + cxc_usd + inv_disp_usd + inv_prep_usd + inv_transito_usd + inv_comp_usd + activos_fijos_usd
 
     # PASIVOS
     cxp_gastos = sum(
@@ -601,8 +614,9 @@ def obtener_balance_general(
                 {"codigo": "1.1.01", "nombre": "Cajas y Bancos", "saldo_usd": _r2(cajas_usd)},
                 {"codigo": "1.1.02", "nombre": "Cuentas por Cobrar (Clientes / Cashea)", "saldo_usd": _r2(cxc_usd)},
                 {"codigo": "1.1.03", "nombre": "Inventario de Equipos Disponibles", "saldo_usd": _r2(inv_disp_usd)},
-                {"codigo": "1.1.04", "nombre": "Inventario Equipos en Preparación / Tránsito", "saldo_usd": _r2(inv_prep_usd)},
+                {"codigo": "1.1.04", "nombre": "Inventario Equipos en Preparación", "saldo_usd": _r2(inv_prep_usd)},
                 {"codigo": "1.1.05", "nombre": "Inventario Componentes y Accesorios", "saldo_usd": _r2(inv_comp_usd)},
+                {"codigo": "1.1.06", "nombre": "Inventario en Tránsito", "saldo_usd": _r2(inv_transito_usd)},
                 {"codigo": "1.2.01", "nombre": "Activos Fijos Netos", "saldo_usd": _r2(activos_fijos_usd)},
             ],
         },
