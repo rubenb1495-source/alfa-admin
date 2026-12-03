@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Boxes,
@@ -153,10 +153,32 @@ export default function PaginaCierreDiario() {
   }, [cargarCierre]);
 
   useEffect(() => {
-    if (pestana === "historial") {
-      void cargarHistorial();
+    void cargarHistorial();
+  }, [cargarHistorial]);
+
+  const sucursalObjetivoId = useMemo(() => {
+    if (esEjecutivo) {
+      if (alcance === "GENERAL") return null;
+      return sucursalId ? Number(sucursalId) : null;
     }
-  }, [pestana, cargarHistorial]);
+    return usuarioSucursalId;
+  }, [esEjecutivo, alcance, sucursalId, usuarioSucursalId]);
+
+  const cierreExistenteParaFecha = useMemo(() => {
+    return (
+      historial.find(
+        (h) =>
+          h.fecha === fecha &&
+          (sucursalObjetivoId === null
+            ? h.sucursal_id === null
+            : h.sucursal_id === sucursalObjetivoId)
+      ) ?? null
+    );
+  }, [historial, fecha, sucursalObjetivoId]);
+
+  const yaExisteCierre = Boolean(
+    cierreExistenteParaFecha || cierre?.jornada.ya_cerrado
+  );
 
   const encargadoActualNombre =
     cierre?.jornada.encargados_disponibles.find(
@@ -186,6 +208,7 @@ export default function PaginaCierreDiario() {
 
   const manejarGuardarCierre = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (guardando || yaExisteCierre) return;
     setError(null);
     setExito(null);
     if (!encargadoId) {
@@ -213,7 +236,7 @@ export default function PaginaCierreDiario() {
       setExito(
         `Cierre diario del ${fecha} guardado correctamente (Encargado: ${encargadoActualNombre}).`
       );
-      await cargarCierre();
+      await Promise.all([cargarCierre(), cargarHistorial()]);
     } catch (err) {
       setError(
         err instanceof ErrorApi
@@ -996,6 +1019,18 @@ export default function PaginaCierreDiario() {
                   placeholder="Ej. Caja cuadrada sin diferencias. Quedó pendiente envío MRW para mañana."
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                 />
+                {yaExisteCierre && (
+                  <div className="rounded-xl p-3 border bg-emerald-50 border-emerald-200 text-emerald-800 text-xs font-semibold">
+                    Ya existe un cierre diario registrado para esta sucursal en{" "}
+                    {fecha}
+                    {cierreExistenteParaFecha
+                      ? ` (Cierre #${cierreExistenteParaFecha.id} · Encargado: ${cierreExistenteParaFecha.encargado_tienda_nombre})`
+                      : cierre?.jornada.cierre_existente_id
+                        ? ` (Cierre #${cierre.jornada.cierre_existente_id})`
+                        : ""}
+                    . No se permite generar un cierre duplicado.
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
@@ -1010,15 +1045,19 @@ export default function PaginaCierreDiario() {
                   {!esSoloLectura && (
                     <button
                       type="submit"
-                      disabled={guardando || !encargadoId}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+                      disabled={guardando || !encargadoId || yaExisteCierre}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                     >
                       {guardando ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Save className="w-4 h-4" />
                       )}
-                      Guardar Cierre del Día
+                      {yaExisteCierre
+                        ? "Cierre ya registrado para esta fecha"
+                        : guardando
+                          ? "Guardando cierre..."
+                          : "Guardar Cierre del Día"}
                     </button>
                   )}
                 </div>

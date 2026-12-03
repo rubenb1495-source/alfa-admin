@@ -162,7 +162,7 @@ def test_rbac_admin_vs_encargado_de_tienda_y_sanitizacion_costos(cliente: TestCl
         headers=cab_enc,
         json={"fecha": hoy.isoformat(), "sucursal_id": t38_id, "encargado_tienda_id": encargado_id},
     )
-    assert resp_reabrir.status_code == 403
+    assert resp_reabrir.status_code == 409
 
     resp_pasado = cliente.post(
         "/api/cierre-diario/cerrar",

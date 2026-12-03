@@ -8,11 +8,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.base_datos import obtener_bd
 from app.configuracion import configuracion
 from app.modelos import CatalogoArticulo, RolUsuario, Sucursal, TasaDiaria, TipoArticulo, Usuario
+from app.rutas.administracion import registrar_auditoria
 from app.modelos_finanzas import (
     CierreDiario,
     EstadoVenta,
@@ -848,18 +850,19 @@ def guardar_cierre_diario(
             detail="El Encargado de Tienda seleccionado no existe.",
         )
 
-    existente = (
-        bd.query(CierreDiario)
-        .filter(
-            CierreDiario.fecha == fecha_obj,
-            CierreDiario.sucursal_id == sucursal_objetivo,
-        )
-        .first()
-    )
-    if existente is not None and not es_admin:
+    consulta_dup = bd.query(CierreDiario).filter(CierreDiario.fecha == fecha_obj)
+    if sucursal_objetivo is None:
+        consulta_dup = consulta_dup.filter(CierreDiario.sucursal_id.is_(None))
+    else:
+        consulta_dup = consulta_dup.filter(CierreDiario.sucursal_id == sucursal_objetivo)
+    existente = consulta_dup.first()
+    if existente is not None:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="El cierre diario de esta fecha ya fue registrado. Solo Dirección o Administración pueden reabrirlo o modificarlo.",
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Ya existe un cierre diario registrado para esta sucursal en la fecha "
+                f"{fecha_obj.isoformat()} (Cierre #{existente.id}). No se permite generar cierres duplicados."
+            ),
         )
 
     alcance_guardar = "GENERAL" if (es_admin and sucursal_objetivo is None) else "TIENDA"
@@ -884,32 +887,30 @@ def guardar_cierre_diario(
     recargo_dec = Decimal(str(snapshot["jornada"]["porcentaje_recargo"]))
     resumen_str = json.dumps(snapshot, ensure_ascii=False)
 
-    if existente is not None:
-        existente.encargado_tienda_id = encargado.id
-        existente.encargado_tienda_nombre = encargado.nombre
-        existente.tasa_bcv = tasa_bcv_dec
-        existente.tasa_usdt = tasa_usdt_dec
-        existente.porcentaje_recargo = recargo_dec
-        existente.resumen_json = resumen_str
-        existente.observaciones = datos.observaciones.strip()
-        existente.cerrado_por_id = usuario_actual.id
-        cierre = existente
-    else:
-        cierre = CierreDiario(
-            fecha=fecha_obj,
-            sucursal_id=sucursal_objetivo,
-            encargado_tienda_id=encargado.id,
-            encargado_tienda_nombre=encargado.nombre,
-            tasa_bcv=tasa_bcv_dec,
-            tasa_usdt=tasa_usdt_dec,
-            porcentaje_recargo=recargo_dec,
-            resumen_json=resumen_str,
-            observaciones=datos.observaciones.strip(),
-            cerrado_por_id=usuario_actual.id,
+    cierre = CierreDiario(
+        fecha=fecha_obj,
+        sucursal_id=sucursal_objetivo,
+        encargado_tienda_id=encargado.id,
+        encargado_tienda_nombre=encargado.nombre,
+        tasa_bcv=tasa_bcv_dec,
+        tasa_usdt=tasa_usdt_dec,
+        porcentaje_recargo=recargo_dec,
+        resumen_json=resumen_str,
+        observaciones=datos.observaciones.strip(),
+        cerrado_por_id=usuario_actual.id,
+    )
+    bd.add(cierre)
+    try:
+        bd.commit()
+    except IntegrityError:
+        bd.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Ya existe un cierre diario registrado para esta sucursal en la fecha "
+                f"{fecha_obj.isoformat()}. No se permite generar cierres duplicados."
+            ),
         )
-        bd.add(cierre)
-
-    bd.commit()
     bd.refresh(cierre)
     return {
         "id": cierre.id,
@@ -924,6 +925,73 @@ def guardar_cierre_diario(
         "cerrado_por": usuario_actual.nombre,
         "created_at": cierre.created_at.isoformat() if cierre.created_at else None,
         "resumen": snapshot,
+    }
+
+
+@enrutador.delete("/{cierre_id}")
+def eliminar_cierre_diario(
+    cierre_id: int,
+    usuario_actual: Usuario = Depends(requerir_roles(RolUsuario.DIRECCION.value)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    cierre = (
+        bd.query(CierreDiario)
+        .options(joinedload(CierreDiario.sucursal), joinedload(CierreDiario.cerrado_por))
+        .filter(CierreDiario.id == cierre_id)
+        .first()
+    )
+    if cierre is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cierre diario no encontrado.",
+        )
+
+    try:
+        resumen_op = json.loads(cierre.resumen_json or "{}")
+    except Exception:
+        resumen_op = {}
+    if (resumen_op.get("recepcion_administracion") or {}).get("recibido"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede eliminar un cierre cuya caja ya fue recibida en Administración.",
+        )
+
+    ref = f"REC-CIERRE-{cierre.id}"
+    tiene_traslado = (
+        bd.query(Pago)
+        .filter(
+            (Pago.referencia == ref)
+            | ((Pago.origen_tipo == "TRASLADO_CAJA_ADMIN") & (Pago.origen_id == cierre.id))
+        )
+        .first()
+    )
+    if tiene_traslado is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede eliminar un cierre que tiene traslados de tesorería asociados.",
+        )
+
+    registrar_auditoria(
+        bd,
+        usuario_actual,
+        "CIERRE_DIARIO",
+        "ELIMINAR_CIERRE_DIARIO",
+        f"CIERRE-{cierre.id}",
+        {
+            "id": cierre.id,
+            "fecha": cierre.fecha.isoformat(),
+            "sucursal_id": cierre.sucursal_id,
+            "encargado_tienda_nombre": cierre.encargado_tienda_nombre,
+            "cerrado_por": cierre.cerrado_por.nombre if cierre.cerrado_por else "",
+        },
+        {"eliminado": True},
+    )
+    bd.delete(cierre)
+    bd.commit()
+    return {
+        "ok": True,
+        "id": cierre_id,
+        "mensaje": f"Cierre #{cierre_id} eliminado correctamente.",
     }
 
 

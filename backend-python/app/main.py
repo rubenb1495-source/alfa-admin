@@ -375,6 +375,59 @@ def asegurar_columnas_compatibles() -> None:
                         text(f"ALTER TABLE instrumentos_financieros ADD COLUMN {nombre_col} {ddl_col}")
                     )
 
+    if inspector.has_table("cierres_diarios"):
+        # 1. Deduplicar cierres diarios repetidos por (fecha, COALESCE(sucursal_id, -1)),
+        #    conservando prioritariamente el ya recibido en Administración o el más reciente por id DESC,
+        #    sin eliminar cierres con traslados de tesorería asociados.
+        tiene_tabla_pagos = inspector.has_table("pagos")
+        with motor.begin() as conexion:
+            filas = conexion.execute(
+                text(
+                    """
+                    SELECT id, fecha, sucursal_id, resumen_json
+                    FROM cierres_diarios
+                    ORDER BY fecha ASC, COALESCE(sucursal_id, -1) ASC, id DESC
+                    """
+                )
+            ).fetchall()
+            por_clave: dict[tuple[str, int], list[tuple[int, bool]]] = {}
+            for row in filas:
+                cid = int(row[0])
+                clave = (str(row[1]), int(row[2]) if row[2] is not None else -1)
+                resumen_txt = str(row[3] or "")
+                recibido = '"recibido": true' in resumen_txt or '"recibido":true' in resumen_txt
+                por_clave.setdefault(clave, []).append((cid, recibido))
+
+            for _clave, grupo in por_clave.items():
+                if len(grupo) <= 1:
+                    continue
+                grupo_ordenado = sorted(grupo, key=lambda x: (0 if x[1] else 1, -x[0]))
+                for dup_id, _rec in grupo_ordenado[1:]:
+                    tiene_traslado = None
+                    if tiene_tabla_pagos:
+                        tiene_traslado = conexion.execute(
+                            text(
+                                "SELECT 1 FROM pagos "
+                                "WHERE referencia = :ref "
+                                "OR (origen_tipo = 'TRASLADO_CAJA_ADMIN' AND origen_id = :cid) "
+                                "LIMIT 1"
+                            ),
+                            {"ref": f"REC-CIERRE-{dup_id}", "cid": dup_id},
+                        ).fetchone()
+                    if not tiene_traslado:
+                        conexion.execute(
+                            text("DELETE FROM cierres_diarios WHERE id = :cid"),
+                            {"cid": dup_id},
+                        )
+
+            # 2. Índice único para impedir cierres diarios duplicados por fecha y sucursal
+            conexion.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_cierres_diarios_fecha_sucursal "
+                    "ON cierres_diarios (fecha, COALESCE(sucursal_id, -1))"
+                )
+            )
+
 
 @asynccontextmanager
 async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
