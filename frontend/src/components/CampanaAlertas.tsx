@@ -140,7 +140,7 @@ export default function CampanaAlertas() {
       </button>
 
       {abierto && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl z-50">
+        <div className="fixed sm:absolute right-4 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl z-50">
           <div className="flex items-center justify-between bg-[#003566] px-4 py-3 text-white">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-300" />

@@ -244,6 +244,16 @@ def asegurar_columnas_compatibles() -> None:
                     conexion.execute(
                         text(f"ALTER TABLE usuarios ADD COLUMN {nombre_col} {ddl_col}")
                     )
+        if "permisos_personalizados" not in columnas_usr:
+            ddl_perm = (
+                "JSONB NULL" if motor.dialect.name == "postgresql" else "TEXT NULL"
+            )
+            with motor.begin() as conexion:
+                conexion.execute(
+                    text(
+                        f"ALTER TABLE usuarios ADD COLUMN permisos_personalizados {ddl_perm}"
+                    )
+                )
         if motor.dialect.name == "postgresql":
             with motor.begin() as conexion:
                 conexion.execute(

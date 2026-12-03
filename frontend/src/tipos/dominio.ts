@@ -47,6 +47,8 @@ export interface Usuario {
   equipo_venta_id?: number | null;
   meta_mensual_usd?: number;
   permisos?: string[];
+  permisos_efectivos?: string[];
+  es_permisos_personalizados?: boolean;
 }
 
 export interface RespuestaLogin {

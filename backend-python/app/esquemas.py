@@ -84,6 +84,8 @@ class UsuarioSalida(BaseModel):
     equipo_venta_id: int | None = None
     meta_mensual_usd: Decimal = Decimal("0")
     permisos: list[str] = Field(default_factory=list)
+    permisos_efectivos: list[str] = Field(default_factory=list)
+    es_permisos_personalizados: bool = False
 
 
 class LoginSalida(BaseModel):

@@ -10,11 +10,13 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.base_datos import Base
@@ -119,6 +121,9 @@ class Usuario(Base):
     meta_mensual_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     motivo_estado: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    permisos_personalizados: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     sucursal: Mapped[Sucursal | None] = relationship("Sucursal", back_populates="usuarios")
@@ -126,6 +131,18 @@ class Usuario(Base):
     passkeys: Mapped[list["UsuarioPasskey"]] = relationship(
         "UsuarioPasskey", back_populates="usuario", cascade="all, delete-orphan"
     )
+
+    @property
+    def permisos_efectivos(self) -> list[str]:
+        from app.utils.permisos import obtener_permisos_efectivos
+
+        return obtener_permisos_efectivos(self)
+
+    @property
+    def es_permisos_personalizados(self) -> bool:
+        from app.utils.permisos import parsear_permisos_personalizados
+
+        return parsear_permisos_personalizados(self.permisos_personalizados) is not None
 
 
 class UsuarioPasskey(Base):

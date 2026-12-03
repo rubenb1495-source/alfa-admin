@@ -42,6 +42,7 @@ from app.rutas.tasas import obtener_fecha_hoy
 from app.seguridad import requerir_admin, requerir_direccion_lectura
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.servicios.contabilidad import crear_asiento_contable
+from app.utils.permisos import require_permission
 
 
 enrutador = APIRouter(prefix="/api/contabilidad", tags=["Motor Contable Integrado"])
@@ -458,7 +459,7 @@ def pagar_cuota_prestamo(
 
 @enrutador.get("/balance-general")
 def obtener_balance_general(
-    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    _usuario: Usuario = Depends(require_permission("estados_financieros", modo="ver")),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
     ejecutar_semilla_contabilidad(bd)
@@ -665,7 +666,7 @@ def obtener_balance_general(
 def obtener_estado_resultados_contable(
     fecha_inicio: date | None = Query(default=None),
     fecha_fin: date | None = Query(default=None),
-    _usuario: Usuario = Depends(requerir_direccion_lectura),
+    _usuario: Usuario = Depends(require_permission("estados_financieros", modo="ver")),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
     hoy = obtener_fecha_hoy()
