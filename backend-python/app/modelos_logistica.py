@@ -428,3 +428,64 @@ class CompraInternacionalLote(Base):
     creado_por = relationship("Usuario", foreign_keys=[creado_por_id])
     recibido_por = relationship("Usuario", foreign_keys=[recibido_por_id])
     equipos = relationship("Equipo", foreign_keys="Equipo.lote_internacional_id")
+
+
+class AuditoriaInventario(Base):
+    """Sesión semanal de conteo físico, verificación y cuadre de inventario."""
+
+    __tablename__ = "auditorias_inventario"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), index=True, nullable=True)
+    fecha_inicio_periodo: Mapped[date] = mapped_column(Date, nullable=False)
+    fecha_corte: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    conteo_ciego: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    estado: Mapped[str] = mapped_column(String(20), default="ABIERTA", nullable=False, index=True)
+    observaciones: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    creado_por_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    cerrado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    cerrado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    sucursal = relationship("Sucursal")
+    creado_por = relationship("Usuario", foreign_keys=[creado_por_id])
+    cerrado_por = relationship("Usuario", foreign_keys=[cerrado_por_id])
+    detalles = relationship(
+        "AuditoriaInventarioDetalle",
+        back_populates="auditoria",
+        cascade="all, delete-orphan",
+    )
+
+
+class AuditoriaInventarioDetalle(Base):
+    """Línea de conteo físico vs. teórico (por equipo serializado o componente/accesorio)."""
+
+    __tablename__ = "auditorias_inventario_detalle"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    auditoria_id: Mapped[int] = mapped_column(
+        ForeignKey("auditorias_inventario.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    tipo_item: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    sucursal_id: Mapped[int | None] = mapped_column(ForeignKey("sucursales.id"), nullable=True)
+    equipo_id: Mapped[int | None] = mapped_column(ForeignKey("equipos.id"), nullable=True)
+    articulo_id: Mapped[int | None] = mapped_column(ForeignKey("catalogo_articulos.id"), nullable=True)
+    serial: Mapped[str] = mapped_column(String(100), default="", nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    descripcion: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    categoria: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    estado_equipo: Mapped[str] = mapped_column(String(30), default="", nullable=False)
+    cantidad_teorica: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cantidad_contada: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diferencia: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estado_verificacion: Mapped[str] = mapped_column(String(25), default="PENDIENTE", nullable=False, index=True)
+    costo_unitario_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
+    precio_venta_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
+    observacion: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    verificado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    auditoria = relationship("AuditoriaInventario", back_populates="detalles")
+    sucursal = relationship("Sucursal")
+    equipo = relationship("Equipo")
+    articulo = relationship("CatalogoArticulo")

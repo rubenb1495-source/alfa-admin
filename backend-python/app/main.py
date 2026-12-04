@@ -15,7 +15,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -428,6 +428,58 @@ def asegurar_columnas_compatibles() -> None:
                 )
             )
 
+    es_pg = motor.dialect.name == "postgresql"
+    tipo_pk = "SERIAL PRIMARY KEY" if es_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_ts = "TIMESTAMPTZ" if es_pg else "TIMESTAMP"
+    with motor.begin() as conexion:
+        conexion.execute(
+            text(
+                f"""
+                CREATE TABLE IF NOT EXISTS auditorias_inventario (
+                    id {tipo_pk},
+                    codigo VARCHAR(40) NOT NULL UNIQUE,
+                    sucursal_id INTEGER NULL REFERENCES sucursales(id),
+                    fecha_inicio_periodo DATE NOT NULL,
+                    fecha_corte DATE NOT NULL,
+                    conteo_ciego BOOLEAN NOT NULL DEFAULT TRUE,
+                    estado VARCHAR(20) NOT NULL DEFAULT 'ABIERTA',
+                    observaciones TEXT NOT NULL DEFAULT '',
+                    creado_por_id INTEGER NOT NULL REFERENCES usuarios(id),
+                    cerrado_por_id INTEGER NULL REFERENCES usuarios(id),
+                    creado_en {tipo_ts} NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    cerrado_en {tipo_ts} NULL
+                )
+                """
+            )
+        )
+        conexion.execute(
+            text(
+                f"""
+                CREATE TABLE IF NOT EXISTS auditorias_inventario_detalle (
+                    id {tipo_pk},
+                    auditoria_id INTEGER NOT NULL REFERENCES auditorias_inventario(id) ON DELETE CASCADE,
+                    tipo_item VARCHAR(20) NOT NULL,
+                    sucursal_id INTEGER NULL REFERENCES sucursales(id),
+                    equipo_id INTEGER NULL REFERENCES equipos(id),
+                    articulo_id INTEGER NULL REFERENCES catalogo_articulos(id),
+                    serial VARCHAR(100) NOT NULL DEFAULT '',
+                    sku VARCHAR(80) NOT NULL DEFAULT '',
+                    descripcion VARCHAR(255) NOT NULL DEFAULT '',
+                    categoria VARCHAR(100) NOT NULL DEFAULT '',
+                    estado_equipo VARCHAR(30) NOT NULL DEFAULT '',
+                    cantidad_teorica INTEGER NOT NULL DEFAULT 0,
+                    cantidad_contada INTEGER NULL,
+                    diferencia INTEGER NOT NULL DEFAULT 0,
+                    estado_verificacion VARCHAR(25) NOT NULL DEFAULT 'PENDIENTE',
+                    costo_unitario_usd NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                    precio_venta_usd NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                    observacion TEXT NOT NULL DEFAULT '',
+                    verificado_en {tipo_ts} NULL
+                )
+                """
+            )
+        )
+
 
 @asynccontextmanager
 async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
@@ -499,6 +551,7 @@ app.include_router(catalogo.enrutador)
 app.include_router(catalogo.enrutador_sku_componentes)
 app.include_router(logistica.enrutador)
 app.include_router(logistica_avanzada.enrutador)
+app.include_router(auditoria_inventario.enrutador)
 app.include_router(transito.enrutador)
 app.include_router(importaciones_trazabilidad.enrutador)
 app.include_router(taller.enrutador)
