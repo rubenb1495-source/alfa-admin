@@ -244,11 +244,41 @@ def obtener_usuario_actual(
     return usuario
 
 
-def requerir_roles(*roles_permitidos: str) -> Callable[[Usuario], Usuario]:
-    """Dependencia RBAC que restringe el endpoint a los roles indicados."""
-    conjunto_roles = set(roles_permitidos)
+def requerir_roles(*roles_permitidos: str) -> Callable[[Request, Usuario], Usuario]:
+    """
+    Dependencia RBAC que valida acceso por rol o por permisos personalizados (Ver / Editar).
+    Las rutas exclusivas de DIRECCION se mantienen estrictamente reservadas a DIRECCION.
+    """
+    conjunto_roles = {r.value if isinstance(r, RolUsuario) else str(r) for r in roles_permitidos}
+    solo_direccion = conjunto_roles == {RolUsuario.DIRECCION.value}
 
-    def validador(usuario_actual: Usuario = Depends(obtener_usuario_actual)) -> Usuario:
+    def validador(
+        request: Request,
+        usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    ) -> Usuario:
+        if usuario_actual.rol == RolUsuario.DIRECCION.value:
+            return usuario_actual
+        if solo_direccion:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No tienes permisos suficientes para realizar esta operación.",
+            )
+
+        from app.utils.permisos import usuario_autorizado_por_permisos
+
+        aut_pers = usuario_autorizado_por_permisos(
+            usuario_actual,
+            request.url.path,
+            request.method,
+        )
+        if aut_pers is True:
+            return usuario_actual
+        if aut_pers is False:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No tienes permisos suficientes para realizar esta operación.",
+            )
+
         if usuario_actual.rol not in conjunto_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

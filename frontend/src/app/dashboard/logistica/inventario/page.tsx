@@ -1,22 +1,25 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Boxes,
   CheckCircle2,
   Clock,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
+  Truck,
   XCircle,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { puedeEditarModulo, usePermisos } from "@/lib/permisos";
 import BarraListaPrecios from "@/components/BarraListaPrecios";
 import {
   ErrorApi,
   formatearUsd,
-  puedeVerCostos,
   solicitarApi,
 } from "@/servicios/api";
 import type { Sucursal } from "@/tipos/dominio";
@@ -25,6 +28,7 @@ import type {
   EquipoInventario,
   EstadoEquipo,
   KardexRespuesta,
+  SaldoComponente,
   TipoAjuste,
   TrazabilidadEquipo,
 } from "@/tipos/logistica";
@@ -55,14 +59,22 @@ const OPCIONES_CAMBIO_ESTADO: { valor: string; etiqueta: string }[] = [
 
 export default function PaginaInventario() {
   const { usuario } = usarSesion();
-  const verCostos = usuario ? puedeVerCostos(usuario.rol) : false;
+  const permisos = usePermisos();
+  const verCostos = permisos.puedeVerCostos;
   const esDireccion = usuario?.rol === "DIRECCION";
-  const puedeSolicitarAjuste = usuario ? usuario.rol !== "ASESORA" : false;
-  const puedeCambiarEstado = usuario
-    ? ["DIRECCION", "ADMINISTRACION", "LOGISTICA", "ENCARGADO_TIENDA", "LIDER", "TECNICO"].includes(
-        usuario.rol
-      )
-    : false;
+  const puedeEditarInventario = puedeEditarModulo(
+    usuario?.permisos_efectivos,
+    "inventario_equipos",
+    usuario ? usuario.rol !== "ASESORA" && usuario.rol !== "DIRECTOR" : false
+  );
+  const puedeSolicitarAjuste = puedeEditarInventario;
+  const puedeCambiarEstado =
+    puedeEditarInventario ||
+    (usuario
+      ? ["DIRECCION", "ADMINISTRACION", "LOGISTICA", "ENCARGADO_TIENDA", "LIDER", "TECNICO"].includes(
+          usuario.rol
+        ) && !Array.isArray(usuario.permisos_efectivos)
+      : false);
 
   const [pestana, setPestana] = useState<
     "equipos" | "kardex" | "trazabilidad" | "ajustes"
@@ -97,6 +109,16 @@ export default function PaginaInventario() {
   const [sucursalAjuste, setSucursalAjuste] = useState("");
   const [equipoAjuste, setEquipoAjuste] = useState("");
   const [motivoAjuste, setMotivoAjuste] = useState("");
+
+  // Filtros y modal edición de stock de Componentes / Accesorios
+  const [busquedaComp, setBusquedaComp] = useState("");
+  const [filtroSucursalComp, setFiltroSucursalComp] = useState("");
+  const [filtroTipoComp, setFiltroTipoComp] = useState("");
+  const [soloConStockComp, setSoloConStockComp] = useState(true);
+  const [compEditar, setCompEditar] = useState<SaldoComponente | null>(null);
+  const [nuevoStockComp, setNuevoStockComp] = useState("");
+  const [motivoStockComp, setMotivoStockComp] = useState("");
+  const [guardandoStockComp, setGuardandoStockComp] = useState(false);
 
   const cargarTodo = useCallback(async () => {
     setCargando(true);
@@ -243,6 +265,66 @@ export default function PaginaInventario() {
     }
   };
 
+  const saldosComponentesFiltrados = useMemo(() => {
+    const lista = kardex?.saldos ?? [];
+    const q = busquedaComp.trim().toLowerCase();
+    return lista.filter((s) => {
+      if (soloConStockComp && s.stock_actual <= 0) return false;
+      if (filtroSucursalComp && String(s.sucursal_id) !== filtroSucursalComp) return false;
+      if (filtroTipoComp && (s.tipo || "").toUpperCase() !== filtroTipoComp) return false;
+      if (q) {
+        const txt = `${s.sku} ${s.descripcion} ${s.categoria || ""} ${s.tipo || ""} ${s.sucursal}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [kardex?.saldos, busquedaComp, filtroSucursalComp, filtroTipoComp, soloConStockComp]);
+
+  const totalUnidadesComponentes = useMemo(
+    () =>
+      (kardex?.saldos ?? []).reduce(
+        (acc, s) => acc + Math.max(0, s.stock_actual),
+        0
+      ),
+    [kardex?.saldos]
+  );
+
+  const manejarGuardarStockComponente = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
+    if (!compEditar) return;
+    setError(null);
+    setExito(null);
+    setGuardandoStockComp(true);
+    try {
+      const resp = await solicitarApi<{ mensaje: string }>(
+        "/api/logistica/inventario/componentes/stock",
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            articulo_id: compEditar.articulo_id,
+            sucursal_id: compEditar.sucursal_id,
+            nuevo_stock: Math.max(0, Math.floor(Number(nuevoStockComp) || 0)),
+            motivo: motivoStockComp.trim() || "Ajuste manual de stock desde Inventario",
+          }),
+        }
+      );
+      setCompEditar(null);
+      setMotivoStockComp("");
+      setExito(resp.mensaje);
+      await cargarTodo();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo actualizar el stock del componente/accesorio."
+      );
+    } finally {
+      setGuardandoStockComp(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -274,7 +356,10 @@ export default function PaginaInventario() {
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         {[
           { id: "equipos", label: `Equipos por Serial (${equipos.length})` },
-          { id: "kardex", label: "Kardex por SKU" },
+          {
+            id: "kardex",
+            label: `Componentes y Accesorios (${totalUnidadesComponentes} uds.)`,
+          },
           { id: "trazabilidad", label: "Trazabilidad" },
           {
             id: "ajustes",
@@ -517,43 +602,215 @@ export default function PaginaInventario() {
         </div>
       )}
 
-      {/* Pestaña 2: Kardex por SKU */}
+      {/* Pestaña 2: Componentes y Accesorios (Stock por SKU y Sucursal) */}
       {pestana === "kardex" && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          {!kardex || kardex.saldos.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              No hay saldos de componentes/accesorios registrados todavía.
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
+            <div className="md:col-span-2 relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busquedaComp}
+                onChange={(e) => setBusquedaComp(e.target.value)}
+                placeholder="Buscar SKU, componente, cargador, RAM, SSD..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">SKU</th>
-                    <th className="px-4 py-3">Descripción</th>
-                    <th className="px-4 py-3">Tipo</th>
-                    <th className="px-4 py-3">Sucursal</th>
-                    <th className="px-4 py-3 text-right">Stock actual</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {kardex.saldos.map((s) => (
-                    <tr key={`${s.articulo_id}-${s.sucursal_id}`}>
-                      <td className="px-4 py-3 font-mono font-bold">{s.sku}</td>
-                      <td className="px-4 py-3">{s.descripcion}</td>
-                      <td className="px-4 py-3">
-                        <span className="inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-[#003566]">
-                          Stock por cantidad
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">{s.sucursal}</td>
-                      <td className="px-4 py-3 text-right font-black">
-                        {s.stock_actual}
-                      </td>
+            <select
+              value={filtroSucursalComp}
+              onChange={(e) => setFiltroSucursalComp(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">Todas las sucursales</option>
+              {sucursales.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nombre}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filtroTipoComp}
+              onChange={(e) => setFiltroTipoComp(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">Todos los tipos</option>
+              <option value="COMPONENTE">Componentes</option>
+              <option value="ACCESORIO">Accesorios</option>
+              <option value="SERVICIO">Servicios</option>
+            </select>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={soloConStockComp}
+                onChange={(e) => setSoloConStockComp(e.target.checked)}
+              />
+              Solo con stock &gt; 0
+            </label>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            {saldosComponentesFiltrados.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                No hay componentes ni accesorios que coincidan con los filtros actuales.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">SKU</th>
+                      <th className="px-4 py-3">Descripción</th>
+                      <th className="px-4 py-3">Tipo</th>
+                      <th className="px-4 py-3">Sucursal</th>
+                      <th className="px-4 py-3 text-right">Precio Promo</th>
+                      {verCostos && (
+                        <th className="px-4 py-3 text-right">Costo Ref.</th>
+                      )}
+                      <th className="px-4 py-3 text-right">Stock</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {saldosComponentesFiltrados.map((s) => (
+                      <tr
+                        key={`${s.articulo_id}-${s.sucursal_id}`}
+                        className="hover:bg-slate-50"
+                      >
+                        <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                          {s.sku}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-slate-900">
+                            {s.descripcion}
+                          </p>
+                          {s.categoria && (
+                            <p className="text-[11px] text-slate-500">
+                              {s.categoria}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-[#003566]">
+                            {s.tipo || "COMPONENTE"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {s.sucursal}
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">
+                          {formatearUsd(s.precio_promo_usd ?? 0)}
+                        </td>
+                        {verCostos && (
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-600">
+                            {formatearUsd(s.costo_referencia_usd ?? 0)}
+                          </td>
+                        )}
+                        <td className="px-4 py-3 text-right font-black tabular-nums text-slate-900">
+                          {s.stock_actual}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                          {puedeEditarInventario && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCompEditar(s);
+                                setNuevoStockComp(String(s.stock_actual));
+                                setMotivoStockComp("");
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 hover:border-[#003566] text-xs font-bold text-slate-700 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-[#003566]" />
+                              Editar Stock
+                            </button>
+                          )}
+                          {permisos.puedeRegistrarTraslados && s.stock_actual > 0 && (
+                            <Link
+                              href="/dashboard/logistica/traslados"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#003566]/10 hover:bg-[#003566]/20 text-xs font-bold text-[#003566]"
+                            >
+                              <Truck className="w-3.5 h-3.5" />
+                              Trasladar
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {compEditar && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">
+                    Editar Stock de Componente / Accesorio
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    <strong>{compEditar.sku}</strong> · {compEditar.descripcion} ({compEditar.sucursal})
+                  </p>
+                </div>
+                <form
+                  onSubmit={manejarGuardarStockComponente}
+                  className="space-y-3"
+                >
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <p className="text-[11px] font-bold text-slate-500">
+                        Stock actual
+                      </p>
+                      <p className="text-xl font-black text-slate-900 tabular-nums">
+                        {compEditar.stock_actual}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Nuevo stock exacto
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        required
+                        value={nuevoStockComp}
+                        onChange={(e) => setNuevoStockComp(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-base font-black tabular-nums"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Motivo del ajuste (auditable)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={motivoStockComp}
+                      onChange={(e) => setMotivoStockComp(e.target.value)}
+                      placeholder="Ej. Conteo físico semanal, ingreso de cargadores..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setCompEditar(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={guardandoStockComp}
+                      className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold disabled:opacity-60 cursor-pointer"
+                    >
+                      {guardandoStockComp ? "Guardando..." : "Guardar Stock"}
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
           )}
         </div>

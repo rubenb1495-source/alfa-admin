@@ -1385,6 +1385,7 @@ def listar_traslados(
                         if d.equipo is not None
                         else (d.articulo.descripcion if d.articulo else "")
                     ),
+                    "tipo_articulo": d.articulo.tipo if d.articulo else None,
                     "cantidad": d.cantidad,
                     "verificado": bool(getattr(d, "verificado", False)),
                     "cantidad_recibida": getattr(d, "cantidad_recibida", None),
@@ -1786,12 +1787,18 @@ def listar_inventario_equipos(
 def consultar_kardex_componentes(
     sucursal_id: int | None = Query(default=None),
     articulo_id: int | None = Query(default=None),
+    tipo: str | None = Query(default=None),
+    busqueda: str | None = Query(default=None),
     q: str | None = Query(default=None),
     solo_con_stock: bool = Query(default=False),
     usuario_actual: Usuario = Depends(obtener_usuario_actual),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
-    incluir_costos = puede_ver_costos(usuario_actual.rol)
+    from app.utils.permisos import usuario_tiene_permiso
+
+    incluir_costos = puede_ver_costos(usuario_actual.rol) or usuario_tiene_permiso(
+        usuario_actual, "ver_costos_margenes", modo="ver"
+    )
 
     consulta_saldos = (
         bd.query(
@@ -1810,30 +1817,51 @@ def consultar_kardex_componentes(
     if articulo_id is not None:
         consulta_saldos = consulta_saldos.filter(MovimientoInventario.articulo_id == articulo_id)
 
-    articulos_map = {a.id: a for a in bd.query(CatalogoArticulo).all()}
+    articulos_map = {
+        a.id: a
+        for a in bd.query(CatalogoArticulo)
+        .options(joinedload(CatalogoArticulo.precios))
+        .all()
+    }
     sucursales_map = {s.id: s for s in bd.query(Sucursal).all()}
 
-    termino_q = (q or "").strip().lower()
+    tipo_filtro = (tipo or "").strip().upper()
+    termino_q = (busqueda or q or "").strip().lower()
     saldos = []
     for art_id, suc_id, stock in consulta_saldos.all():
         stock_int = int(stock or 0)
         if solo_con_stock and stock_int <= 0:
             continue
         art = articulos_map.get(art_id)
-        if termino_q and art is not None:
-            if termino_q not in (art.sku or "").lower() and termino_q not in (art.descripcion or "").lower():
-                continue
         suc = sucursales_map.get(suc_id)
-        saldos.append(
-            {
-                "articulo_id": art_id,
-                "sku": art.sku if art else "",
-                "descripcion": art.descripcion if art else "",
-                "sucursal_id": suc_id,
-                "sucursal": suc.nombre if suc else "",
-                "stock_actual": stock_int,
-            }
-        )
+        if tipo_filtro and (not art or (art.tipo or "").upper() != tipo_filtro):
+            continue
+        if termino_q:
+            texto = f"{art.sku if art else ''} {art.descripcion if art else ''} {art.categoria if art else ''} {suc.nombre if suc else ''}".lower()
+            if termino_q not in texto:
+                continue
+        precio_vig = art.precios[0] if art and art.precios else None
+        fila_saldo: dict[str, Any] = {
+            "articulo_id": art_id,
+            "sku": art.sku if art else "",
+            "descripcion": art.descripcion if art else "",
+            "tipo": art.tipo if art else "COMPONENTE",
+            "categoria": art.categoria if art else "General",
+            "precio_promo_usd": redondear_usd(precio_vig.precio_promo_usd) if precio_vig else 0.0,
+            "precio_regular_usd": (
+                redondear_usd(precio_vig.precio_regular_fijo_usd)
+                if precio_vig and precio_vig.precio_regular_fijo_usd is not None
+                else None
+            ),
+            "sucursal_id": suc_id,
+            "sucursal": suc.nombre if suc else "",
+            "stock_actual": stock_int,
+        }
+        if incluir_costos and precio_vig is not None and precio_vig.costo_referencia_usd is not None:
+            fila_saldo["costo_referencia_usd"] = redondear_usd(precio_vig.costo_referencia_usd)
+        saldos.append(fila_saldo)
+
+    saldos.sort(key=lambda s: (s["sucursal"], s["tipo"], s["descripcion"]))
 
     consulta_movs = (
         bd.query(MovimientoInventario)
@@ -1856,6 +1884,7 @@ def consultar_kardex_componentes(
             "fecha": m.fecha.isoformat(),
             "tipo": m.tipo,
             "sku": m.articulo.sku if m.articulo else None,
+            "descripcion": m.articulo.descripcion if m.articulo else None,
             "sucursal": m.sucursal.nombre if m.sucursal else None,
             "cantidad": m.cantidad,
             "documento_ref": m.documento_ref,
@@ -1867,6 +1896,112 @@ def consultar_kardex_componentes(
         movimientos.append(item)
 
     return {"saldos": saldos, "movimientos": movimientos}
+
+
+from pydantic import BaseModel as _BaseModelLog, Field as _FieldLog
+
+
+class EditarStockComponenteEntrada(_BaseModelLog):
+    articulo_id: int
+    sucursal_id: int
+    nuevo_stock: int = _FieldLog(ge=0)
+    motivo: str = _FieldLog(
+        default="Ajuste manual de stock desde Inventario",
+        min_length=3,
+        max_length=300,
+    )
+
+
+@enrutador.patch("/inventario/componentes/stock")
+def editar_stock_componente_directo(
+    datos: EditarStockComponenteEntrada,
+    usuario_actual: Usuario = Depends(requerir_roles(*ROLES_LOGISTICA)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    from app.rutas.administracion import registrar_auditoria
+
+    articulo = (
+        bd.query(CatalogoArticulo)
+        .options(joinedload(CatalogoArticulo.precios))
+        .filter(CatalogoArticulo.id == datos.articulo_id)
+        .first()
+    )
+    if articulo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Artículo no encontrado en el catálogo.",
+        )
+    sucursal = bd.query(Sucursal).filter(Sucursal.id == datos.sucursal_id).first()
+    if sucursal is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sucursal no encontrada.",
+        )
+
+    actual = calcular_stock_componente(bd, datos.articulo_id, datos.sucursal_id)
+    delta = int(datos.nuevo_stock) - int(actual)
+    if delta == 0:
+        return {
+            "articulo_id": articulo.id,
+            "sku": articulo.sku,
+            "descripcion": articulo.descripcion,
+            "sucursal_id": sucursal.id,
+            "sucursal": sucursal.nombre,
+            "stock_anterior": actual,
+            "stock_actual": actual,
+            "delta": 0,
+            "mensaje": "El stock ya coincide con la cantidad indicada.",
+        }
+
+    tipo_mov = (
+        TipoMovimientoInventario.AJUSTE_POSITIVO.value
+        if delta > 0
+        else TipoMovimientoInventario.AJUSTE_NEGATIVO.value
+    )
+    precio_vig = articulo.precios[0] if articulo.precios else None
+    costo_ref = (
+        precio_vig.costo_referencia_usd
+        if precio_vig and precio_vig.costo_referencia_usd is not None
+        else Decimal("0")
+    )
+    bd.add(
+        MovimientoInventario(
+            tipo=tipo_mov,
+            articulo_id=articulo.id,
+            equipo_id=None,
+            sucursal_id=sucursal.id,
+            cantidad=delta,
+            costo_unitario_usd=costo_ref,
+            documento_ref=f"ADJ-STK-{articulo.sku}",
+            motivo=datos.motivo.strip(),
+            usuario_id=usuario_actual.id,
+        )
+    )
+    registrar_auditoria(
+        bd,
+        usuario=usuario_actual,
+        modulo="INVENTARIO",
+        accion="EDITAR_STOCK_COMPONENTE",
+        entidad_id=f"{articulo.sku}@SUC-{sucursal.id}",
+        datos_anteriores={"stock_actual": actual, "sucursal": sucursal.nombre},
+        datos_nuevos={
+            "stock_actual": datos.nuevo_stock,
+            "delta": delta,
+            "motivo": datos.motivo.strip(),
+        },
+    )
+    bd.commit()
+    return {
+        "articulo_id": articulo.id,
+        "sku": articulo.sku,
+        "descripcion": articulo.descripcion,
+        "sucursal_id": sucursal.id,
+        "sucursal": sucursal.nombre,
+        "stock_anterior": actual,
+        "stock_actual": datos.nuevo_stock,
+        "delta": delta,
+        "mensaje": f"Stock de {articulo.descripcion} en {sucursal.nombre} actualizado de {actual} a {datos.nuevo_stock}.",
+    }
 
 
 @enrutador.get("/trazabilidad/{serial}")
