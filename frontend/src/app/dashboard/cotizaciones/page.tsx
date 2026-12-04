@@ -14,6 +14,7 @@ import {
   Loader2,
   Plus,
   Trash2,
+  UserPlus,
   XCircle,
 } from "lucide-react";
 import BuscadorTabla from "@/componentes/BuscadorTabla";
@@ -93,6 +94,17 @@ export default function PaginaCotizaciones() {
   const [selectorEquipo, setSelectorEquipo] = useState("");
   const [selectorArticulo, setSelectorArticulo] = useState("");
 
+  // Modal + Nuevo Cliente
+  const [modalCliente, setModalCliente] = useState(false);
+  const [cliTipoPersona, setCliTipoPersona] = useState<"NATURAL" | "JURIDICO">("NATURAL");
+  const [cliTipoDoc, setCliTipoDoc] = useState<"V" | "E" | "P" | "J" | "G">("V");
+  const [cliDocumento, setCliDocumento] = useState("");
+  const [cliNombre, setCliNombre] = useState("");
+  const [cliTelefono, setCliTelefono] = useState("");
+  const [cliDireccion, setCliDireccion] = useState("");
+  const [guardandoCliente, setGuardandoCliente] = useState(false);
+  const [errorModalCliente, setErrorModalCliente] = useState<string | null>(null);
+
   const cargarTodo = useCallback(async () => {
     setCargando(true);
     setError(null);
@@ -101,7 +113,9 @@ export default function PaginaCotizaciones() {
         await Promise.all([
           solicitarApi<CotizacionResumen[]>("/api/cotizaciones"),
           solicitarApi<Sucursal[]>("/api/sucursales"),
-          solicitarApi<Tercero[]>("/api/logistica/terceros?tipo=CLIENTE"),
+          solicitarApi<Tercero[]>("/api/clientes").catch(() =>
+            solicitarApi<Tercero[]>("/api/logistica/terceros?tipo=CLIENTE")
+          ),
           solicitarApi<UsuarioOperativo[]>("/api/usuarios/operativos"),
           solicitarApi<EquipoInventario[]>(
             "/api/logistica/inventario/equipos?estado=LISTO"
@@ -197,6 +211,48 @@ export default function PaginaCotizaciones() {
     const bs = tasaBcv > 0 ? regular * tasaBcv : 0;
     return { promo, regular, bs };
   }, [lineas, recargoPct, tasaBcv]);
+
+  const abrirModalNuevoCliente = () => {
+    setErrorModalCliente(null);
+    setCliTipoPersona("NATURAL");
+    setCliTipoDoc("V");
+    setCliDocumento("");
+    setCliNombre("");
+    setCliTelefono("");
+    setCliDireccion("");
+    setModalCliente(true);
+  };
+
+  const manejarCrearCliente = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setErrorModalCliente(null);
+    setGuardandoCliente(true);
+    try {
+      const creado = await solicitarApi<Tercero>("/api/clientes", {
+        method: "POST",
+        body: JSON.stringify({
+          tipo_persona: cliTipoPersona,
+          tipo_documento: cliTipoDoc,
+          documento: cliDocumento.trim(),
+          nombre: cliNombre.trim(),
+          telefono: cliTelefono.trim(),
+          direccion: cliDireccion.trim(),
+        }),
+      });
+      setClientes((prev) => [creado, ...prev]);
+      setClienteId(String(creado.id));
+      setModalCliente(false);
+      setExito(`Cliente "${creado.nombre}" registrado y seleccionado en la cotización.`);
+    } catch (err) {
+      setErrorModalCliente(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo registrar el cliente."
+      );
+    } finally {
+      setGuardandoCliente(false);
+    }
+  };
 
   const crearCotizacion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -345,9 +401,19 @@ export default function PaginaCotizaciones() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-neutral-600 mb-1">
-              Cliente
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-neutral-600">
+                Cliente
+              </label>
+              <button
+                type="button"
+                onClick={abrirModalNuevoCliente}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#003566] hover:text-[#001D3D] cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                + Nuevo
+              </button>
+            </div>
             <select
               value={clienteId}
               onChange={(e) => setClienteId(e.target.value)}
@@ -724,6 +790,173 @@ export default function PaginaCotizaciones() {
           </div>
         )}
       </div>
+
+      {/* Modal crear cliente nuevo */}
+      {modalCliente && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-black text-alfa-marino flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-[#003566]" />
+                Nuevo Cliente
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalCliente(false)}
+                className="text-xs font-bold text-neutral-400 hover:text-neutral-700 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {errorModalCliente && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                {errorModalCliente}
+              </div>
+            )}
+
+            <form onSubmit={manejarCrearCliente} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCliTipoPersona("NATURAL");
+                    setCliTipoDoc("V");
+                  }}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    cliTipoPersona === "NATURAL"
+                      ? "bg-[#003566] border-[#003566] text-white"
+                      : "bg-white border-neutral-200 text-neutral-600"
+                  }`}
+                >
+                  Persona Natural
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCliTipoPersona("JURIDICO");
+                    setCliTipoDoc("J");
+                  }}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    cliTipoPersona === "JURIDICO"
+                      ? "bg-[#003566] border-[#003566] text-white"
+                      : "bg-white border-neutral-200 text-neutral-600"
+                  }`}
+                >
+                  Empresa / Jurídico
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-neutral-600 mb-1">
+                    Tipo Doc.
+                  </label>
+                  <select
+                    value={cliTipoDoc}
+                    onChange={(e) =>
+                      setCliTipoDoc(e.target.value as "V" | "E" | "P" | "J" | "G")
+                    }
+                    className="w-full rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm font-bold"
+                  >
+                    {cliTipoPersona === "NATURAL" ? (
+                      <>
+                        <option value="V">V</option>
+                        <option value="E">E</option>
+                        <option value="P">P</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="J">J</option>
+                        <option value="G">G</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-bold text-neutral-600 mb-1">
+                    {cliTipoPersona === "NATURAL" ? "Cédula *" : "RIF *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cliDocumento}
+                    onChange={(e) => setCliDocumento(e.target.value)}
+                    placeholder={
+                      cliTipoPersona === "NATURAL" ? "Ej. 25123456" : "Ej. 50637518-4"
+                    }
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">
+                  {cliTipoPersona === "NATURAL"
+                    ? "Nombre y Apellido *"
+                    : "Razón Social *"}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cliNombre}
+                  onChange={(e) => setCliNombre(e.target.value)}
+                  placeholder={
+                    cliTipoPersona === "NATURAL"
+                      ? "Ej. Carlos Pérez"
+                      : "Ej. Inversiones ABC, C.A."
+                  }
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">
+                  Teléfono / WhatsApp
+                </label>
+                <input
+                  type="text"
+                  value={cliTelefono}
+                  onChange={(e) => setCliTelefono(e.target.value)}
+                  placeholder="Ej. 0414-1234567"
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-600 mb-1">
+                  Dirección (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={cliDireccion}
+                  onChange={(e) => setCliDireccion(e.target.value)}
+                  placeholder="Ej. Naguanagua, Valencia"
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalCliente(false)}
+                  className="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoCliente}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+                >
+                  {guardandoCliente && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {guardandoCliente ? "Guardando..." : "Guardar Cliente"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
