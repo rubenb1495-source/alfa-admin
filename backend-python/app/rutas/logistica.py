@@ -1334,6 +1334,47 @@ def recibir_guia(
 
 # ---------------- Traslados en 2 Pasos ----------------
 
+def _serializar_traslado(t: Traslado) -> dict[str, Any]:
+    return {
+        "id": t.id,
+        "numero_traslado": t.numero_traslado,
+        "origen_id": t.origen_id,
+        "origen": t.origen.nombre if t.origen else None,
+        "destino_id": t.destino_id,
+        "destino": t.destino.nombre if t.destino else None,
+        "estado": t.estado,
+        "enviado_por": t.enviado_por.nombre if t.enviado_por else None,
+        "recibido_por": t.recibido_por.nombre if t.recibido_por else None,
+        "fecha_envio": t.fecha_envio.isoformat() if t.fecha_envio else None,
+        "fecha_recepcion": t.fecha_recepcion.isoformat() if t.fecha_recepcion else None,
+        "nota": t.nota,
+        "nota_recepcion": t.nota_recepcion,
+        "motivo_anulacion": t.motivo_anulacion,
+        "detalles": [
+            {
+                "id": d.id,
+                "tipo_item": "EQUIPO" if d.equipo is not None else (d.articulo.tipo if d.articulo else "COMPONENTE"),
+                "equipo_id": d.equipo_id,
+                "serial": d.equipo.serial if d.equipo else None,
+                "modelo": d.equipo.modelo if d.equipo else None,
+                "articulo_id": d.articulo_id,
+                "sku": d.articulo.sku if d.articulo else None,
+                "descripcion": (
+                    d.equipo.modelo
+                    if d.equipo is not None
+                    else (d.articulo.descripcion if d.articulo else "")
+                ),
+                "tipo_articulo": d.articulo.tipo if d.articulo else None,
+                "cantidad": d.cantidad,
+                "verificado": bool(getattr(d, "verificado", False)),
+                "cantidad_recibida": getattr(d, "cantidad_recibida", None),
+                "observacion_recepcion": getattr(d, "observacion_recepcion", "") or "",
+            }
+            for d in t.detalles
+        ],
+    }
+
+
 @enrutador.get("/traslados")
 def listar_traslados(
     estado: EstadoTraslado | None = Query(default=None),
@@ -1355,47 +1396,7 @@ def listar_traslados(
         consulta = consulta.filter(Traslado.destino_id == destino_id)
 
     filas = consulta.order_by(Traslado.id.desc()).all()
-    return [
-        {
-            "id": t.id,
-            "numero_traslado": t.numero_traslado,
-            "origen_id": t.origen_id,
-            "origen": t.origen.nombre if t.origen else None,
-            "destino_id": t.destino_id,
-            "destino": t.destino.nombre if t.destino else None,
-            "estado": t.estado,
-            "enviado_por": t.enviado_por.nombre if t.enviado_por else None,
-            "recibido_por": t.recibido_por.nombre if t.recibido_por else None,
-            "fecha_envio": t.fecha_envio.isoformat(),
-            "fecha_recepcion": t.fecha_recepcion.isoformat() if t.fecha_recepcion else None,
-            "nota": t.nota,
-            "nota_recepcion": t.nota_recepcion,
-            "motivo_anulacion": t.motivo_anulacion,
-            "detalles": [
-                {
-                    "id": d.id,
-                    "tipo_item": "EQUIPO" if d.equipo is not None else (d.articulo.tipo if d.articulo else "COMPONENTE"),
-                    "equipo_id": d.equipo_id,
-                    "serial": d.equipo.serial if d.equipo else None,
-                    "modelo": d.equipo.modelo if d.equipo else None,
-                    "articulo_id": d.articulo_id,
-                    "sku": d.articulo.sku if d.articulo else None,
-                    "descripcion": (
-                        d.equipo.modelo
-                        if d.equipo is not None
-                        else (d.articulo.descripcion if d.articulo else "")
-                    ),
-                    "tipo_articulo": d.articulo.tipo if d.articulo else None,
-                    "cantidad": d.cantidad,
-                    "verificado": bool(getattr(d, "verificado", False)),
-                    "cantidad_recibida": getattr(d, "cantidad_recibida", None),
-                    "observacion_recepcion": getattr(d, "observacion_recepcion", "") or "",
-                }
-                for d in t.detalles
-            ],
-        }
-        for t in filas
-    ]
+    return [_serializar_traslado(t) for t in filas]
 
 
 @enrutador.post("/traslados", status_code=status.HTTP_201_CREATED)
@@ -1517,13 +1518,23 @@ def crear_traslado(
         )
 
     bd.commit()
-    return {
-        "id": traslado.id,
-        "numero_traslado": traslado.numero_traslado,
-        "estado": traslado.estado,
-        "equipos_en_transito": len(equipos),
-        "componentes_en_transito": sum(c.cantidad for c in datos.componentes),
-    }
+    traslado_completo = (
+        bd.query(Traslado)
+        .options(
+            joinedload(Traslado.origen),
+            joinedload(Traslado.destino),
+            joinedload(Traslado.enviado_por),
+            joinedload(Traslado.recibido_por),
+            joinedload(Traslado.detalles).joinedload(TrasladoDetalle.equipo),
+            joinedload(Traslado.detalles).joinedload(TrasladoDetalle.articulo),
+        )
+        .filter(Traslado.id == traslado.id)
+        .first()
+    )
+    respuesta = _serializar_traslado(traslado_completo or traslado)
+    respuesta["equipos_en_transito"] = len(equipos)
+    respuesta["componentes_en_transito"] = sum(c.cantidad for c in datos.componentes)
+    return respuesta
 
 
 @enrutador.post("/traslados/{traslado_id}/confirmar")
@@ -1657,7 +1668,7 @@ def descargar_hoja_traslado_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="hoja_traslado_{traslado.numero_traslado}.pdf"'},
+        headers={"Content-Disposition": f'inline; filename="nota_despacho_{traslado.numero_traslado}.pdf"'},
     )
 
 

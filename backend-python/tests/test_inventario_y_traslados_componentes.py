@@ -165,8 +165,24 @@ def test_ver_editar_y_trasladar_componentes_y_accesorios(tmp_path):
             },
         )
         assert r_trs.status_code == 201, r_trs.text
-        trs_id = r_trs.json()["id"]
-        assert r_trs.json()["componentes_en_transito"] == 4
+        body_trs = r_trs.json()
+        trs_id = body_trs["id"]
+        assert body_trs["componentes_en_transito"] == 4
+        assert body_trs["equipos_en_transito"] == 0
+        assert body_trs["origen"] == "Bodega Alfa"
+        assert body_trs["destino"] == "Alfa Chacaíto"
+        assert len(body_trs["detalles"]) == 1
+        assert body_trs["detalles"][0]["sku"] == "AC-CARG-65W-USBC"
+        assert body_trs["detalles"][0]["descripcion"] == "Cargador USB-C 65W Original"
+        assert body_trs["detalles"][0]["tipo_articulo"] == "ACCESORIO"
+        assert body_trs["detalles"][0]["cantidad"] == 4
+
+        # 3b. Descargar Nota de Despacho PDF oficial con membrete Alfa
+        r_pdf = cliente.get(f"/api/logistica/traslados/{trs_id}/pdf", headers=h_edit)
+        assert r_pdf.status_code == 200, r_pdf.text
+        assert r_pdf.headers["content-type"].startswith("application/pdf")
+        assert r_pdf.content.startswith(b"%PDF")
+        assert len(r_pdf.content) > 500
 
         # Verificar que listar traslados incluye descripción y tipo_articulo
         r_list = cliente.get("/api/logistica/traslados", headers=h_edit)

@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   Plus,
   Printer,
+  Search,
   Truck,
   X,
 } from "lucide-react";
@@ -47,6 +48,8 @@ export default function PaginaTraslados() {
   const [busqueda, setBusqueda] = useState("");
   const [copiadoId, setCopiadoId] = useState<number | null>(null);
   const [ultimoTrasladoWa, setUltimoTrasladoWa] = useState<string | null>(null);
+  const [ultimoTrasladoId, setUltimoTrasladoId] = useState<number | null>(null);
+  const [ultimoTrasladoNumero, setUltimoTrasladoNumero] = useState<string | null>(null);
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
   const [modalMasivo, setModalMasivo] = useState(false);
   const [equiposDisponibles, setEquiposDisponibles] = useState<
@@ -201,6 +204,8 @@ export default function PaginaTraslados() {
         }
       );
       setUltimoTrasladoWa(formatearWhatsAppTraslado(creado));
+      setUltimoTrasladoId(creado.id);
+      setUltimoTrasladoNumero(creado.numero_traslado);
       setModalCrear(false);
       setEquiposSeleccionados([]);
       setComponentesCantidades({});
@@ -219,18 +224,22 @@ export default function PaginaTraslados() {
     }
   };
 
-  const abrirPdfTraslado = async (t: TrasladoResumen) => {
+  const abrirPdfTrasladoPorId = async (id: number, numeroTraslado?: string | null) => {
     setError(null);
     try {
       await descargarPdfApi(
-        `/api/logistica/traslados/${t.id}/pdf`,
-        `hoja_traslado_${t.numero_traslado}.pdf`
+        `/api/logistica/traslados/${id}/pdf`,
+        `nota_despacho_${numeroTraslado || id}.pdf`
       );
     } catch (err) {
       setError(
-        err instanceof ErrorApi ? err.message : "No se pudo descargar la Hoja de Traslado PDF."
+        err instanceof ErrorApi ? err.message : "No se pudo descargar la Nota de Despacho PDF."
       );
     }
+  };
+
+  const abrirPdfTraslado = async (t: TrasladoResumen) => {
+    await abrirPdfTrasladoPorId(t.id, t.numero_traslado);
   };
 
   const abrirModalRecepcion = (t: TrasladoResumen) => {
@@ -441,18 +450,37 @@ export default function PaginaTraslados() {
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{exito}</span>
           </div>
-          {ultimoTrasladoWa && (
-            <button
-              type="button"
-              onClick={() => {
-                void copiarTextoPortapapeles(ultimoTrasladoWa);
-                setExito("Reporte del traslado copiado para WhatsApp.");
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              Copiar traslado para WhatsApp
-            </button>
+          {(ultimoTrasladoId || ultimoTrasladoWa) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {ultimoTrasladoId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void abrirPdfTrasladoPorId(
+                      ultimoTrasladoId,
+                      ultimoTrasladoNumero
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Nota de Despacho PDF
+                </button>
+              )}
+              {ultimoTrasladoWa && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copiarTextoPortapapeles(ultimoTrasladoWa);
+                    setExito("Reporte del traslado copiado para WhatsApp.");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copiar traslado para WhatsApp
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -553,10 +581,10 @@ export default function PaginaTraslados() {
                       <button
                         type="button"
                         onClick={() => void abrirPdfTraslado(t)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
-                        Hoja PDF
+                        Nota de Despacho PDF
                       </button>
                       <button
                         type="button"
@@ -656,7 +684,7 @@ export default function PaginaTraslados() {
               </div>
 
               {/* Pestañas Equipos vs Componentes y Accesorios */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="space-y-2.5 pt-1">
                 <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
                   <button
                     type="button"
@@ -687,13 +715,16 @@ export default function PaginaTraslados() {
                       : ""}
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={busquedaModal}
-                  onChange={(e) => setBusquedaModal(e.target.value)}
-                  placeholder="Filtrar serial, SKU o nombre..."
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs w-56"
-                />
+                <div className="relative w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={busquedaModal}
+                    onChange={(e) => setBusquedaModal(e.target.value)}
+                    placeholder="Buscar por serial, modelo, SKU, componente o accesorio..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#003566]/30 focus:border-[#003566]"
+                  />
+                </div>
               </div>
 
               {tabModal === "equipos" ? (

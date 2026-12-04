@@ -36,11 +36,12 @@ def generar_pdf_hoja_traslado(traslado: Traslado) -> bytes:
     mx = 38
     w = ancho - 2 * mx
 
+    titulo_doc = f"NOTA DE DESPACHO · TRASLADO {traslado.numero_traslado}"
     subtitulo = (
-        f"Código: {traslado.numero_traslado}  ·  Estado: {traslado.estado.replace('_', ' ')}  ·  "
-        f"Despacho: {_fmt_dt(traslado.fecha_envio)}"
+        f"Estado: {traslado.estado.replace('_', ' ')}  ·  "
+        f"Fecha despacho: {_fmt_dt(traslado.fecha_envio)}"
     )
-    y = dibujar_encabezado_y_marca_agua_alfa(c, "HOJA DE TRASLADO / GUÍA DE DESPACHO", subtitulo)
+    y = dibujar_encabezado_y_marca_agua_alfa(c, titulo_doc, subtitulo)
 
     # Bloque Origen / Destino
     c.setFillColor(colors.HexColor("#F8FAFC"))
@@ -103,7 +104,7 @@ def generar_pdf_hoja_traslado(traslado: Traslado) -> bytes:
     for idx, d in enumerate(traslado.detalles, start=1):
         if y < 120:
             c.showPage()
-            y = dibujar_encabezado_y_marca_agua_alfa(c, "HOJA DE TRASLADO / GUÍA DE DESPACHO (CONT.)", subtitulo)
+            y = dibujar_encabezado_y_marca_agua_alfa(c, f"{titulo_doc} (CONT.)", subtitulo)
             y = _dibujar_header_tabla(y)
 
         es_eq = d.equipo is not None
@@ -144,7 +145,11 @@ def generar_pdf_hoja_traslado(traslado: Traslado) -> bytes:
         y -= 16
 
     # Resumen de totales
+    if y < 120:
+        c.showPage()
+        y = dibujar_encabezado_y_marca_agua_alfa(c, f"{titulo_doc} (CONT.)", subtitulo)
     y -= 10
+    total_unidades = total_equipos + total_productos
     c.setFillColor(AZUL_CLARO)
     c.setStrokeColor(GRIS_BORDE)
     c.roundRect(mx, y - 22, w, 22, 4, fill=1, stroke=1)
@@ -153,7 +158,7 @@ def generar_pdf_hoja_traslado(traslado: Traslado) -> bytes:
     c.drawString(
         mx + 10,
         y - 14,
-        f"RESUMEN:  {total_equipos} Equipo(s) serializado(s)   ·   {total_productos} Unidad(es) por cantidad   ·   Total líneas: {len(traslado.detalles)}",
+        f"TOTAL ÍTEMS: {len(traslado.detalles)}   ·   UNIDADES DESPACHADAS: {total_unidades} ({total_equipos} equipo(s) / {total_productos} comp. y acc.)",
     )
 
     # Bloque de Firmas al pie
