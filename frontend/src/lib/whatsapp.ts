@@ -83,7 +83,7 @@ export function formatearWhatsAppVenta(venta: VentaResumen): string {
       ? [`📍 Dirección: ${venta.cliente_direccion.trim()}`]
       : []),
     `🤝 Asesor: ${venta.asesor || "Tienda"}${venta.tecnico ? ` · 🔧 Técnico: ${venta.tecnico}` : ""}`,
-    `📌 Estado: *${venta.estado}*`,
+    `📌 Estado: *${venta.estado === "CON_SALDO" ? "CUENTA POR COBRAR" : venta.estado}*`,
     "",
     "📦 *Detalle:*",
   ];
@@ -149,7 +149,7 @@ export function formatearWhatsAppVenta(venta: VentaResumen): string {
     );
     const saldo = Math.max(0, Number(venta.total_promo_usd) - cubierto);
     if (saldo > 0) {
-      lineas.push(`⚠️ *Saldo pendiente estimado:* ${formatearUsd(saldo)}`);
+      lineas.push(`⚠️ *Cuenta por Cobrar:* ${formatearUsd(saldo)}`);
     }
   }
 
