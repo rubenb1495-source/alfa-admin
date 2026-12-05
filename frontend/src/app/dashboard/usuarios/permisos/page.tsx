@@ -18,6 +18,7 @@ import {
 import { claveEditar } from "@/lib/permisos";
 import { ErrorApi, solicitarApi } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface PermisoCatalogoItem {
   clave: string;
   nombre: string;
@@ -112,6 +113,8 @@ export default function PaginaControlAccesos() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   const usuarioActivo = usuarios.find((u) => u.id === seleccionadoId) ?? null;
 

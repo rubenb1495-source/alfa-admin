@@ -23,6 +23,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const URL_BASE_API =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
   process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
@@ -120,6 +121,8 @@ export default function PaginaAperturaAlfa() {
   useEffect(() => {
     void cargarEstado();
   }, [cargarEstado]);
+
+  usarAutoRefresco(cargarEstado);
 
   const descargarArchivo = async (ruta: string, nombreArchivo: string, msgExito: string) => {
     setError(null);

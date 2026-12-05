@@ -16,6 +16,7 @@ import type {
   PagoBandeja,
 } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaFinanzasPagos() {
   const { usuario } = usarSesion();
   const [pagos, setPagos] = useState<PagoBandeja[]>([]);
@@ -65,6 +66,8 @@ export default function PaginaFinanzasPagos() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const confirmarPago = async (id: number) => {
     setError(null);

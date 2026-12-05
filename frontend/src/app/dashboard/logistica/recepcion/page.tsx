@@ -16,6 +16,7 @@ import type {
   Verificador,
 } from "@/tipos/logistica";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaRecepcion() {
   const [modoRecepcion, setModoRecepcion] = useState<"lotes" | "guias">("lotes");
   const [guias, setGuias] = useState<GuiaResumen[]>([]);
@@ -61,6 +62,8 @@ export default function PaginaRecepcion() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   useEffect(() => {
     refInput.current?.focus();

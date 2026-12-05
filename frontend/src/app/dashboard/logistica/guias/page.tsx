@@ -12,6 +12,7 @@ import type {
   ModalidadGuia,
 } from "@/tipos/logistica";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaGuias() {
   const [guias, setGuias] = useState<GuiaResumen[]>([]);
   const [busqueda, setBusqueda] = useState("");
@@ -59,6 +60,8 @@ export default function PaginaGuias() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const alternarCompra = (id: number) => {
     setComprasSeleccionadas((prev) =>

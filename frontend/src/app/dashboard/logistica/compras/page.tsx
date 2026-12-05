@@ -23,6 +23,7 @@ import { ErrorApi, esInstrumentoLiquido, formatearUsd, solicitarApi } from "@/se
 import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 type TipoIngresoTab = "COMPRA_NACIONAL" | "COMPRA_INTERNACIONAL" | "CONSIGNACION";
 
 interface IngresoResumen {
@@ -163,6 +164,8 @@ export default function PaginaComprasIngresos() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const mapaCatalogo = useMemo(() => {
     const m = new Map<string, ArticuloCatalogo>();

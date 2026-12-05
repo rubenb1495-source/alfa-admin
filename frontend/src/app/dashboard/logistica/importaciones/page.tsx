@@ -16,6 +16,7 @@ import {
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface EquipoLote {
   id: number;
   serial: string;
@@ -151,6 +152,8 @@ export default function PaginaImportacionesCosteo() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const subtotalMiamiPreview = useMemo(() => {
     return (Number(montoCompra) || 0) + (Number(taxesUsd) || 0) + (Number(envioMiamiUsd) || 0);

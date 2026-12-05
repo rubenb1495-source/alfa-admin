@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   ErrorApi,
   esRolAdministrativo,
@@ -229,6 +230,8 @@ export default function PaginaVentasEnVivo() {
   useEffect(() => {
     void cargarDatos(false);
   }, [cargarDatos]);
+
+  usarAutoRefresco(() => cargarDatos(true), { deshabilitado: !puedeVer });
 
   // Auto-polling cada 20 segundos sin perder filtros activos
   useEffect(() => {

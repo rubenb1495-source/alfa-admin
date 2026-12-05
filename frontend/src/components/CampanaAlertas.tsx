@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Bell, Boxes, CalendarClock, ExternalLink, ShieldAlert } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import { esRolAdministrativo, formatearUsd, solicitarApi } from "@/servicios/api";
 
 export interface AlertaSeguridadItem {
@@ -98,6 +99,8 @@ export default function CampanaAlertas() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   useEffect(() => {
     const alClickAfuera = (e: MouseEvent) => {

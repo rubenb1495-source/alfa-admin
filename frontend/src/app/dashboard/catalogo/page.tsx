@@ -29,6 +29,7 @@ import type {
   TipoArticulo,
 } from "@/tipos/dominio";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const TIPOS_ARTICULO: TipoArticulo[] = [
   "EQUIPO",
   "COMPONENTE",
@@ -111,6 +112,8 @@ export default function PaginaCatalogo() {
     }, 200);
     return () => clearTimeout(temporizador);
   }, [cargarCatalogo]);
+
+  usarAutoRefresco(cargarCatalogo);
 
   const abrirModalPrecios = async (articulo: ArticuloCatalogo) => {
     setArticuloSeleccionado(articulo);

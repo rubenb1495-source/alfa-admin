@@ -16,6 +16,7 @@ import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import type { Sucursal } from "@/tipos/dominio";
 import type { CasoPostventa, EstadoCaso, TipoCaso } from "@/tipos/taller";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const ESTADOS_CASO: EstadoCaso[] = [
   "RECIBIDO",
   "EN_DIAGNOSTICO",
@@ -95,6 +96,8 @@ export default function PaginaCasosTaller() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const manejarCrearCaso = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

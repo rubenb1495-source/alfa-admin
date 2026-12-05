@@ -41,6 +41,7 @@ import type {
   ModalidadCotizacion,
 } from "@/tipos/operaciones";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface UsuarioOperativo {
   id: number;
   nombre: string;
@@ -158,6 +159,8 @@ export default function PaginaCotizaciones() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const agregarEquipo = () => {
     if (!selectorEquipo) return;

@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Plus, RotateCcw } from "lucide-react";
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import type { NotaCreditoResumen, VentaResumen } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaDevoluciones() {
   const [notas, setNotas] = useState<NotaCreditoResumen[]>([]);
   const [ventas, setVentas] = useState<VentaResumen[]>([]);
@@ -45,6 +46,8 @@ export default function PaginaDevoluciones() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const ventaSel = ventas.find((v) => String(v.id) === ventaId);
 

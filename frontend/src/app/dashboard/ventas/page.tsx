@@ -28,6 +28,7 @@ import {
 } from "@/servicios/api";
 import type { VentaResumen } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaHistorialVentas() {
   const { usuario } = usarSesion();
   const esAdmin = usuario ? esRolAdministrativo(usuario.rol) : false;
@@ -70,6 +71,8 @@ export default function PaginaHistorialVentas() {
   useEffect(() => {
     void cargarVentas();
   }, [cargarVentas]);
+
+  usarAutoRefresco(cargarVentas);
 
   const manejarAnular = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

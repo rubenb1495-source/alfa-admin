@@ -42,6 +42,7 @@ import type {
   CierreDiarioSnapshot,
 } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaCierreDiario() {
   const { usuario } = usarSesion();
   const rolUsuario = usuario?.rol || "";
@@ -151,6 +152,8 @@ export default function PaginaCierreDiario() {
   useEffect(() => {
     void cargarCierre();
   }, [cargarCierre]);
+
+  usarAutoRefresco(cargarCierre);
 
   useEffect(() => {
     void cargarHistorial();

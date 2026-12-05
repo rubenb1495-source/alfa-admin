@@ -7,6 +7,7 @@ import { usarSesion } from "@/contexto/SesionContexto";
 import { ErrorApi, solicitarApi } from "@/servicios/api";
 import type { EstadoRepuesto, RepuestoSolicitado } from "@/tipos/taller";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaRepuestosTaller() {
   const { usuario } = usarSesion();
   const puedeGestionarEstado =
@@ -42,6 +43,8 @@ export default function PaginaRepuestosTaller() {
   useEffect(() => {
     void cargarRepuestos();
   }, [cargarRepuestos]);
+
+  usarAutoRefresco(cargarRepuestos);
 
   const cambiarEstado = async (
     id: number,

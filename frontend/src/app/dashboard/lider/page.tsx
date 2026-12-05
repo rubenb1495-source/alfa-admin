@@ -24,6 +24,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 type TabLider = "comisiones" | "ranking" | "garantias" | "taller";
 
 interface ComisionesResp {
@@ -169,6 +170,8 @@ export default function PaginaPanelLiderVentas() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   async function exportarRankingExcel() {
     try {

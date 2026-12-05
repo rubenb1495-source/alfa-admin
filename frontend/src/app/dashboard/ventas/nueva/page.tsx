@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   copiarTextoPortapapeles,
   formatearWhatsAppVenta,
@@ -381,20 +382,32 @@ export default function PaginaNuevaVentaPOS() {
       .catch(() => {});
   }, [cargando, cotizacionOrigenId]);
 
+  const refrescarDisponibilidadPos = useCallback(async () => {
+    if (!sucursalId) return;
+    try {
+      const [lista, respCat, respTasa] = await Promise.all([
+        solicitarApi<EquipoInventario[]>(
+          `/api/logistica/inventario/equipos?sucursal_id=${sucursalId}&estado=LISTO`
+        ),
+        solicitarApi<CatalogoPaginado>("/api/catalogo?por_pagina=100").catch(
+          () => null
+        ),
+        solicitarApi<TasaHoy>("/api/tasas/hoy").catch(() => null),
+      ]);
+      setEquiposListos(lista);
+      if (respCat?.elementos) setCatalogo(respCat.elementos);
+      if (respTasa) setTasaHoy(respTasa);
+    } catch {
+      // Silencioso para no interrumpir la venta en curso
+    }
+  }, [sucursalId]);
+
   useEffect(() => {
     if (!sucursalId) return;
-    const cargarEquipos = async () => {
-      try {
-        const lista = await solicitarApi<EquipoInventario[]>(
-          `/api/logistica/inventario/equipos?sucursal_id=${sucursalId}&estado=LISTO`
-        );
-        setEquiposListos(lista);
-      } catch {
-        setEquiposListos([]);
-      }
-    };
-    void cargarEquipos();
-  }, [sucursalId]);
+    void refrescarDisponibilidadPos();
+  }, [sucursalId, refrescarDisponibilidadPos]);
+
+  usarAutoRefresco(refrescarDisponibilidadPos, { deshabilitado: !sucursalId });
 
   const asesoresDisponibles = useMemo(
     () => usuariosOperativos.filter((u) => ROLES_VENDEDORES.has(u.rol)),

@@ -22,6 +22,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface InstrumentoSaldo {
   id: number;
   nombre: string;
@@ -143,6 +144,8 @@ export default function PaginaTesoreria() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const cuentaOrigen = useMemo(
     () => instrumentos.find((i) => String(i.id) === cuentaOrigenId) || null,

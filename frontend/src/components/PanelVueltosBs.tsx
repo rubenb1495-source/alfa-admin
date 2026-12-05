@@ -30,6 +30,7 @@ import {
 } from "@/servicios/api";
 import type { VueltoPagoMovilResumen } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface CuentaBsItem {
   id: number;
   nombre: string;
@@ -119,6 +120,8 @@ export default function PanelVueltosBs({
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   const copiarTexto = (clave: string, valor: string) => {
     void navigator.clipboard.writeText(valor);

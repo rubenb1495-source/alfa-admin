@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import ModulePanelLayout from "@/components/ModulePanelLayout";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   ErrorApi,
   esRolAdministrativo,
@@ -115,6 +116,8 @@ export default function PaginaGestionContable() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar, { deshabilitado: !permitido });
 
   async function exportarPnl(tipo: "pdf" | "excel") {
     try {

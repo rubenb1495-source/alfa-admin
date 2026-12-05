@@ -26,6 +26,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const URL_BASE_API =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
   process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
@@ -230,6 +231,8 @@ export default function PaginaActivosFijos() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   const abrirNuevo = () => {
     setEditando(null);

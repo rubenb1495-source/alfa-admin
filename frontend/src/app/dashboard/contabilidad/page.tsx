@@ -21,6 +21,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 type TabContab = "balance" | "pnl" | "rentabilidad" | "prestamos" | "diario";
 
 interface BalanceGeneral {
@@ -203,6 +204,8 @@ export default function PaginaContabilidad() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const registrarPrestamo = async (e: React.FormEvent) => {
     e.preventDefault();

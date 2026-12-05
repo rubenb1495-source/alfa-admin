@@ -46,6 +46,7 @@ import type {
   UsuarioOperativo,
 } from "@/tipos/finanzas";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 function formatearFechaISO(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -171,6 +172,8 @@ export default function PaginaComisionesYCierre() {
   useEffect(() => {
     void cargarReporte();
   }, [cargarReporte]);
+
+  usarAutoRefresco(cargarReporte);
 
   useEffect(() => {
     if (pestana === "historial") {

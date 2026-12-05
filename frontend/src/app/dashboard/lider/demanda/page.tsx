@@ -18,6 +18,7 @@ import {
 import { usarSesion } from "@/contexto/SesionContexto";
 import { ErrorApi, obtenerToken, solicitarApi } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface DemandaItem {
   id: number;
   fecha: string | null;
@@ -117,6 +118,8 @@ export default function PaginaDemandaSinStock() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   async function manejarRegistrar(e: React.FormEvent) {
     e.preventDefault();

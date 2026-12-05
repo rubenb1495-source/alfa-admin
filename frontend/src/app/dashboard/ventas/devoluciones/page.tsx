@@ -34,6 +34,7 @@ import type {
   TipoResolucionDevolucion,
 } from "@/tipos/operaciones";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const ESCENARIOS: {
   valor: TipoResolucionDevolucion;
   titulo: string;
@@ -139,6 +140,8 @@ export default function PaginaDevolucionesGarantias() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   // Preseleccionar venta si llega por ?venta_id=
   useEffect(() => {

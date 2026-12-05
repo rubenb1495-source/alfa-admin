@@ -13,6 +13,7 @@ import {
 import ModulePanelLayout from "@/components/ModulePanelLayout";
 import TarjetaRespaldoBD from "@/components/TarjetaRespaldoBD";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   ErrorApi,
   esRolAdministrativo,
@@ -106,6 +107,8 @@ export default function PaginaAuditoria() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar, { deshabilitado: !permitido });
 
   if (!permitido) {
     return (

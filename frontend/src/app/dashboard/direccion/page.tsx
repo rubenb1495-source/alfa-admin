@@ -25,6 +25,7 @@ import {
 import CentroAlertas from "@/components/CentroAlertas";
 import type { Sucursal } from "@/tipos/dominio";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface ResumenDireccion {
   periodo: {
     fecha_inicio: string;
@@ -179,6 +180,8 @@ export default function PaginaPanelDireccion() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   const seleccionarRango = (nuevo: RangoRapido) => {
     setRango(nuevo);

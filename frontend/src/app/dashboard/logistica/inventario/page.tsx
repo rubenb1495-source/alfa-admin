@@ -33,6 +33,7 @@ import type {
   TrazabilidadEquipo,
 } from "@/tipos/logistica";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const ESTADOS_EQUIPO: EstadoEquipo[] = [
   "EN_TRANSITO",
   "PENDIENTE_REVISION",
@@ -159,6 +160,8 @@ export default function PaginaInventario() {
     }, 200);
     return () => clearTimeout(t);
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const buscarTrazabilidad = async (serialParam?: string) => {
     const objetivo = (serialParam ?? serialBuscar).trim();

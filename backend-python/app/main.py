@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect, text
 
 from app.base_datos import Base, SesionLocal, motor
@@ -479,6 +480,30 @@ def asegurar_columnas_compatibles() -> None:
                 """
             )
         )
+        conexion.execute(
+            text(
+                f"""
+                CREATE TABLE IF NOT EXISTS sistema_sync_estado (
+                    id INTEGER PRIMARY KEY,
+                    version BIGINT NOT NULL DEFAULT 1,
+                    ultimo_modulo VARCHAR(100) NOT NULL DEFAULT '',
+                    actualizado_en {tipo_ts} NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        if motor.dialect.name == "postgresql":
+            conexion.execute(
+                text(
+                    "INSERT INTO sistema_sync_estado (id, version, ultimo_modulo) VALUES (1, 1, 'inicio') ON CONFLICT (id) DO NOTHING"
+                )
+            )
+        else:
+            conexion.execute(
+                text(
+                    "INSERT OR IGNORE INTO sistema_sync_estado (id, version, ultimo_modulo) VALUES (1, 1, 'inicio')"
+                )
+            )
 
 
 @asynccontextmanager
@@ -540,6 +565,91 @@ app.add_middleware(
 @app.get("/api/salud", tags=["Sistema"])
 def verificar_salud() -> dict[str, str]:
     return {"estado": "activo", "servicio": "Alfa Importaciones API"}
+
+
+def _extraer_modulo_sync(path: str) -> str:
+    partes = [p for p in path.strip("/").split("/") if p and p != "api"]
+    if not partes:
+        return "sistema"
+    if len(partes) >= 2 and not partes[1].isdigit():
+        return f"{partes[0]}/{partes[1]}"[:100]
+    return partes[0][:100]
+
+
+def _bump_version_sync(modulo: str) -> None:
+    try:
+        with motor.begin() as conexion:
+            res = conexion.execute(
+                text(
+                    """
+                    UPDATE sistema_sync_estado
+                    SET version = version + 1,
+                        ultimo_modulo = :mod,
+                        actualizado_en = CURRENT_TIMESTAMP
+                    WHERE id = 1
+                    """
+                ),
+                {"mod": modulo[:100]},
+            )
+            if (res.rowcount or 0) == 0:
+                if motor.dialect.name == "postgresql":
+                    conexion.execute(
+                        text(
+                            "INSERT INTO sistema_sync_estado (id, version, ultimo_modulo) VALUES (1, 2, :mod) ON CONFLICT (id) DO UPDATE SET version = sistema_sync_estado.version + 1, ultimo_modulo = EXCLUDED.ultimo_modulo, actualizado_en = CURRENT_TIMESTAMP"
+                        ),
+                        {"mod": modulo[:100]},
+                    )
+                else:
+                    conexion.execute(
+                        text(
+                            "INSERT OR IGNORE INTO sistema_sync_estado (id, version, ultimo_modulo) VALUES (1, 2, :mod)"
+                        ),
+                        {"mod": modulo[:100]},
+                    )
+    except Exception:
+        # Nunca interrumpir una operación de negocio por el marcador de sincronización
+        pass
+
+
+@app.middleware("http")
+async def middleware_sync_cambios(request: Request, call_next):
+    respuesta = await call_next(request)
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and 200 <= respuesta.status_code < 300
+        and request.url.path.startswith("/api/")
+        and not request.url.path.startswith("/api/auth")
+        and not request.url.path.startswith("/api/sistema/sync-version")
+    ):
+        _bump_version_sync(_extraer_modulo_sync(request.url.path))
+    return respuesta
+
+
+@app.get("/api/sistema/sync-version", tags=["Sistema"])
+def obtener_version_sync() -> JSONResponse:
+    try:
+        with motor.connect() as conexion:
+            fila = conexion.execute(
+                text(
+                    "SELECT version, ultimo_modulo, actualizado_en FROM sistema_sync_estado WHERE id = 1"
+                )
+            ).first()
+    except Exception:
+        fila = None
+
+    if not fila:
+        datos = {"version": 1, "ultimo_modulo": "", "actualizado_en": None}
+    else:
+        ts = fila[2]
+        datos = {
+            "version": int(fila[0] or 1),
+            "ultimo_modulo": str(fila[1] or ""),
+            "actualizado_en": ts.isoformat() if hasattr(ts, "isoformat") else (str(ts) if ts else None),
+        }
+    return JSONResponse(
+        content=datos,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 app.include_router(autenticacion.enrutador)

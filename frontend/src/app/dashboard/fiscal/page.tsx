@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import ModulePanelLayout from "@/components/ModulePanelLayout";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   ErrorApi,
   esRolAdministrativo,
@@ -114,6 +115,8 @@ export default function PaginaGestionFiscal() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar, { deshabilitado: !permitido });
 
   async function exportarLibrosExcel() {
     try {

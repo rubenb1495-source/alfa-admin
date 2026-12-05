@@ -36,6 +36,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 type TabAdmin =
   | "pnl"
   | "vueltos"
@@ -326,6 +327,8 @@ export default function PaginaAdministracionFinanzas() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  usarAutoRefresco(cargarTodo);
 
   const pagarObligacionRapido = async (ob: ObligacionItem) => {
     if (!instrumentos.length) return;

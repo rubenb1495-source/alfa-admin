@@ -19,6 +19,7 @@ import ModalNuevoIngresoPersonal, {
 import ModulePanelLayout from "@/components/ModulePanelLayout";
 import PanelNominaPagoRapido from "@/components/PanelNominaPagoRapido";
 import { usarSesion } from "@/contexto/SesionContexto";
+import { usarAutoRefresco } from "@/lib/autoSync";
 import {
   ErrorApi,
   esInstrumentoLiquido,
@@ -124,6 +125,8 @@ export default function PaginaGestionLaboral() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar, { deshabilitado: !permitido });
 
   if (!permitido) {
     return (

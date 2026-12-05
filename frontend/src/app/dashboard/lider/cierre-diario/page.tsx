@@ -20,6 +20,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface CierreComercialResp {
   fecha: string;
   sucursal: string;
@@ -92,6 +93,8 @@ export default function PaginaCierreDiarioComercial() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   async function descargarArchivo(tipo: "pdf" | "excel") {
     try {

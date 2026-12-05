@@ -17,6 +17,7 @@ import { usarSesion } from "@/contexto/SesionContexto";
 import { descargarPdfApi, solicitarApi } from "@/servicios/api";
 import { MARCA_ALFA } from "@/config/brand";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface TecnicoItem {
   id: number;
   nombre: string;
@@ -225,6 +226,8 @@ export default function PaginaRecepcionTecnica() {
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+
+  usarAutoRefresco(cargarDatos);
 
   const buscarVentas = async () => {
     setBuscandoVentas(true);

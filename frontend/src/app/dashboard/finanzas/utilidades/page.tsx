@@ -20,6 +20,7 @@ import {
   solicitarApi,
 } from "@/servicios/api";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 interface SocioItem {
   nombre: string;
   porcentaje: string;
@@ -107,6 +108,8 @@ export default function PaginaRepartoUtilidades() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  usarAutoRefresco(cargar);
 
   const sumaPct = useMemo(
     () => socios.reduce((acc, s) => acc + (parseFloat(s.porcentaje) || 0), 0),

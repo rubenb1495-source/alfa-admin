@@ -1,4 +1,5 @@
 import { parsearErrorApi } from "@/lib/apiErrors";
+import { notificarCambioLocal } from "@/lib/autoSync";
 import type { RolUsuario } from "@/tipos/dominio";
 
 const CLAVE_TOKEN = "Alfa_admin_token";
@@ -94,10 +95,13 @@ export async function solicitarApi<T>(
     cabeceras.set("Authorization", `Bearer ${token}`);
   }
 
+  const metodo = (opciones.method || "GET").toUpperCase();
+
   let respuesta: Response;
   try {
     respuesta = await fetch(`${URL_BASE_API}${ruta}`, {
       ...opciones,
+      cache: opciones.cache ?? (metodo === "GET" ? "no-store" : undefined),
       headers: cabeceras,
     });
   } catch {
@@ -115,6 +119,16 @@ export async function solicitarApi<T>(
     }
     const { message, fieldErrors } = parsearErrorApi(cuerpo, respuesta.status);
     throw new ErrorApi(message, respuesta.status, fieldErrors);
+  }
+
+  if (
+    (metodo === "POST" ||
+      metodo === "PUT" ||
+      metodo === "PATCH" ||
+      metodo === "DELETE") &&
+    !ruta.startsWith("/api/auth")
+  ) {
+    notificarCambioLocal(ruta, metodo);
   }
 
   return cuerpo as T;
@@ -150,6 +164,7 @@ export async function subirArchivoApi<T>(
     const { message, fieldErrors } = parsearErrorApi(cuerpo, respuesta.status);
     throw new ErrorApi(message, respuesta.status, fieldErrors);
   }
+  notificarCambioLocal(ruta, "POST");
   return cuerpo as T;
 }
 

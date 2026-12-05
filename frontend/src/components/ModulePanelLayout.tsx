@@ -2,6 +2,7 @@
 
 import React from "react";
 import { FileSpreadsheet, FileText } from "lucide-react";
+import { usarAutoRefresco } from "@/lib/autoSync";
 
 export interface KpiCardItem {
   label: string;
@@ -44,6 +45,7 @@ interface Props {
   };
   onExportPdf?: () => void;
   onExportExcel?: () => void;
+  onRefresh?: () => void | Promise<unknown>;
   children: React.ReactNode;
 }
 
@@ -73,8 +75,11 @@ export default function ModulePanelLayout({
   primaryAction,
   onExportPdf,
   onExportExcel,
+  onRefresh,
   children,
 }: Props) {
+  usarAutoRefresco(onRefresh, { deshabilitado: !onRefresh });
+
   return (
     <div className="space-y-5">
       {/* 1. Encabezado Unificado */}

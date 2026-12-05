@@ -5,6 +5,7 @@ import { AlertCircle, Award } from "lucide-react";
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import type { ResumenTecnico } from "@/tipos/taller";
 
+import { usarAutoRefresco } from "@/lib/autoSync";
 const MESES = [
   "Enero",
   "Febrero",
@@ -50,6 +51,8 @@ export default function PaginaMiResumenTecnico() {
   useEffect(() => {
     void cargarResumen();
   }, [cargarResumen]);
+
+  usarAutoRefresco(cargarResumen);
 
   return (
     <div className="space-y-6">
