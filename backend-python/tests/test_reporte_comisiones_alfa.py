@@ -158,9 +158,9 @@ def test_reporte_comisiones_filtros_personal_rango_fechas_y_origen(cliente: Test
     d_rango = resp_rango.json()
     assert d_rango["resumen_general"]["total_ventas"] == 3
     assert d_rango["resumen_general"]["volumen_promo_usd"] == pytest.approx(900.0)
-    assert d_rango["resumen_general"]["pasillo_usd"] == pytest.approx(24.0)  # $4 + $20
+    assert d_rango["resumen_general"]["pasillo_usd"] == pytest.approx(22.0)  # $2 + $20
     assert d_rango["resumen_general"]["lead_usd"] == pytest.approx(24.0)     # $24
-    assert d_rango["resumen_general"]["total_comisiones_usd"] == pytest.approx(48.0)
+    assert d_rango["resumen_general"]["total_comisiones_usd"] == pytest.approx(46.0)
     assert len(d_rango["detalle_ventas"]) == 3
 
     # B. Filtro por personal_id (Sofía Online sin acceso al sistema)
@@ -176,10 +176,10 @@ def test_reporte_comisiones_filtros_personal_rango_fechas_y_origen(cliente: Test
     assert p_sof["modalidad"] == "ONLINE"
     assert p_sof["telefono"] == "0424-7778899"
     assert p_sof["cantidad_pasillo"] == 1
-    assert p_sof["comision_pasillo_usd"] == pytest.approx(4.0)
+    assert p_sof["comision_pasillo_usd"] == pytest.approx(2.0)
     assert p_sof["cantidad_lead"] == 1
     assert p_sof["comision_lead_usd"] == pytest.approx(24.0)
-    assert p_sof["total_comision_usd"] == pytest.approx(28.0)
+    assert p_sof["total_comision_usd"] == pytest.approx(26.0)
 
     # C. Filtro por rol=ENCARGADO en rango completo [hace_10_dias, hoy]
     resp_enc = cliente.get(

@@ -541,26 +541,26 @@ async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
                 existentes_lower.add(candidato.lower())
             bd.commit()
 
-        # Nivelación idempotente de porcentaje de comisiones comerciales pasillo de 1% -> 2%
+        # Restauración idempotente del esquema oficial de comisiones de Alfa Importaciones (Asesor Pasillo 1%)
         try:
-            from decimal import Decimal as _D2pct
+            from decimal import Decimal as _D1pct
 
-            _roles_2pct = {"ASESORA", "LIDER_VENTAS"}
-            _actualizados_2pct = 0
+            _roles_1pct = {"ASESORA", "LIDER_VENTAS"}
+            _restaurados_1pct = 0
             for _u in bd.query(Usuario).all():
-                if (_u.rol or "").upper() not in _roles_2pct:
+                if (_u.rol or "").upper() not in _roles_1pct:
                     continue
-                if _u.comision_pasillo_pct is not None and _D2pct(str(_u.comision_pasillo_pct)) == _D2pct("1"):
-                    _u.comision_pasillo_pct = _D2pct("2.00")
-                    _actualizados_2pct += 1
-            if _actualizados_2pct:
+                if _u.comision_pasillo_pct is not None and _D1pct(str(_u.comision_pasillo_pct)) == _D1pct("2"):
+                    _u.comision_pasillo_pct = _D1pct("1.00")
+                    _restaurados_1pct += 1
+            if _restaurados_1pct:
                 bd.commit()
                 print(
-                    f"[SYNC-COMISIONES-2PCT] Actualizados {_actualizados_2pct} colaboradores de 1% a 2%",
+                    f"[SYNC-COMISIONES-ALFA-1PCT] Restaurados {_restaurados_1pct} colaboradores de 2% a 1%",
                     flush=True,
                 )
-        except Exception as _exc_2pct:
-            print(f"[SYNC-COMISIONES-2PCT] ERROR {_exc_2pct}", flush=True)
+        except Exception as _exc_1pct:
+            print(f"[SYNC-COMISIONES-ALFA-1PCT] ERROR {_exc_1pct}", flush=True)
             bd.rollback()
 
         # Saneamiento idempotente: corregir saldo negativo en "Efectivo Tienda (Por Entregar a Admin)"

@@ -243,7 +243,7 @@ def test_rbac_lider_ventas_visibilidad_y_restricciones(entorno):
     assert com_pas.status_code == 200, com_pas.text
     assert com_pas.json()["totales"]["cantidad_ventas"] == 1
     assert com_pas.json()["totales"]["monto_total_usd"] == 350.0
-    assert com_pas.json()["totales"]["comision_total_usd"] == 7.0  # 2% Pasillo asesora
+    assert com_pas.json()["totales"]["comision_total_usd"] == 3.5  # 1% Pasillo asesora
 
     # 5. Restricciones de seguridad intactas (403 Forbidden en costos/tesorería/admin)
     assert cliente.get("/api/tesoreria/movimientos", headers=hdr).status_code == 403

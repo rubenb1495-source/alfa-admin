@@ -449,7 +449,7 @@ def test_devoluciones_5_escenarios_rbac_comisiones_y_pdf(cliente: TestClient) ->
     assert rep_com.status_code == 200, rep_com.text
     fila_as = next(c for c in rep_com.json()["comisiones"] if c["usuario_id"] == ctx["asesora_id"])
     assert fila_as["ventas_promo_usd"] == 1000.0
-    assert fila_as["comision_ventas_1_usd"] == 20.0
+    assert fila_as["comision_ventas_1_usd"] == 10.0
 
 
 def test_lista_precios_solo_listo_sin_costos_y_pdf(cliente: TestClient) -> None:
