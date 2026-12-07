@@ -1157,3 +1157,205 @@ def recibir_caja_administracion(
         "moneda": origen.moneda,
         "usd_equivalente": float(usd_eq),
     }
+
+
+class RecibirCajaCierreEntrada(BaseModel):
+    instrumento_origen_id: int | None = None
+    instrumento_destino_id: int | None = None
+    monto_usd: Decimal | None = Field(default=None, ge=Decimal("0"))
+    nota: str = Field(default="", max_length=255)
+
+
+@enrutador.post("/{cierre_id}/recibir-caja")
+def recibir_caja_cierre_en_administracion(
+    cierre_id: int,
+    datos_in: RecibirCajaCierreEntrada | None = None,
+    usuario_actual: Usuario = Depends(
+        requerir_roles(RolUsuario.DIRECCION.value, RolUsuario.ADMINISTRACION.value)
+    ),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """
+    Confirma la recepción física del efectivo de un cierre diario en Administración.
+    Traslada el monto desde 'Efectivo Tienda (Por Entregar a Admin)' hacia 'Efectivo divisas'
+    (caja principal de Administración), evitando duplicaciones.
+    """
+    from app.modelos_finanzas import EstadoVerificacionPago, InstrumentoFinanciero, MonedaInstrumento
+
+    payload = datos_in or RecibirCajaCierreEntrada()
+    cierre = (
+        bd.query(CierreDiario)
+        .options(joinedload(CierreDiario.sucursal))
+        .filter(CierreDiario.id == cierre_id)
+        .first()
+    )
+    if cierre is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cierre diario no encontrado.",
+        )
+
+    try:
+        resumen_op = json.loads(cierre.resumen_json or "{}")
+    except Exception:
+        resumen_op = {}
+
+    if (resumen_op.get("recepcion_administracion") or {}).get("recibido"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La caja de este cierre ya fue recibida en Administración.",
+        )
+
+    # Calcular efectivo USD recibido en el cierre si no se envía monto explícito
+    efectivo_cierre = Decimal("0.00")
+    for item in resumen_op.get("recibido_por_instrumento") or []:
+        nom = str(item.get("instrumento") or "").lower()
+        mon = str(item.get("moneda") or "").upper()
+        if mon == "USD" and "efectivo" in nom and "caja chica" not in nom:
+            efectivo_cierre += Decimal(str(item.get("total_usd") or 0))
+    monto = (
+        Decimal(payload.monto_usd).quantize(Decimal("0.01"))
+        if payload.monto_usd is not None
+        else efectivo_cierre.quantize(Decimal("0.01"))
+    )
+
+    insts_usd = (
+        bd.query(InstrumentoFinanciero)
+        .filter(
+            InstrumentoFinanciero.activo.is_(True),
+            InstrumentoFinanciero.moneda == MonedaInstrumento.USD.value,
+        )
+        .order_by(InstrumentoFinanciero.id.asc())
+        .all()
+    )
+    insts_sin_caja_chica = [
+        i for i in insts_usd if "caja chica" not in (i.nombre or "").lower()
+    ]
+
+    inst_origen = None
+    if payload.instrumento_origen_id:
+        inst_origen = next((i for i in insts_usd if i.id == payload.instrumento_origen_id), None)
+    if inst_origen is None:
+        inst_origen = next(
+            (
+                i
+                for i in insts_sin_caja_chica
+                if "efectivo tienda" in i.nombre.lower() or "por entregar" in i.nombre.lower()
+            ),
+            None,
+        )
+
+    inst_destino = None
+    if payload.instrumento_destino_id:
+        inst_destino = next((i for i in insts_usd if i.id == payload.instrumento_destino_id), None)
+    if inst_destino is None:
+        inst_destino = next(
+            (i for i in insts_sin_caja_chica if i.nombre.strip().lower() == "efectivo divisas"),
+            None,
+        )
+    if inst_destino is None:
+        inst_destino = next(
+            (
+                i
+                for i in insts_sin_caja_chica
+                if "efectivo" in i.nombre.lower()
+                and (inst_origen is None or i.id != inst_origen.id)
+            ),
+            None,
+        )
+
+    hoy = obtener_fecha_hoy()
+    tasa = (
+        bd.query(TasaDiaria)
+        .filter(TasaDiaria.fecha <= hoy)
+        .order_by(TasaDiaria.fecha.desc())
+        .first()
+    )
+    tasa_bcv = Decimal(tasa.tasa_bcv) if tasa and tasa.tasa_bcv else Decimal("1")
+    tasa_usdt = Decimal(tasa.tasa_usdt) if tasa and tasa.tasa_usdt else tasa_bcv
+    ref = f"REC-CIERRE-{cierre.id}"
+    suc_nombre = cierre.sucursal.nombre if cierre.sucursal else "Consolidado"
+
+    if (
+        monto > Decimal("0.00")
+        and inst_origen is not None
+        and inst_destino is not None
+        and inst_origen.id != inst_destino.id
+    ):
+        bd.add(
+            Pago(
+                instrumento_id=inst_origen.id,
+                fecha=hoy,
+                tipo_movimiento=TipoMovimientoPago.EGRESO.value,
+                tipo_documento="TRASLADO_CAJA_ADMIN",
+                monto_moneda_origen=monto,
+                moneda=MonedaInstrumento.USD.value,
+                tasa_bcv_dia=tasa_bcv,
+                tasa_usdt_dia=tasa_usdt,
+                usd_nominal=monto,
+                usd_real=monto,
+                cubre_promo_usd=monto,
+                referencia=ref,
+                estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+                verificado_por_id=usuario_actual.id,
+                anulado=False,
+                categoria="TRASLADO_CAJA_ADMIN",
+                origen_tipo="TRASLADO_CAJA_ADMIN",
+                origen_id=cierre.id,
+                nota=f"Entrega efectivo cierre #{cierre.id} ({cierre.fecha} · {suc_nombre}) -> {inst_destino.nombre}",
+            )
+        )
+        bd.add(
+            Pago(
+                instrumento_id=inst_destino.id,
+                fecha=hoy,
+                tipo_movimiento=TipoMovimientoPago.INGRESO.value,
+                tipo_documento="TRASLADO_CAJA_ADMIN",
+                monto_moneda_origen=monto,
+                moneda=MonedaInstrumento.USD.value,
+                tasa_bcv_dia=tasa_bcv,
+                tasa_usdt_dia=tasa_usdt,
+                usd_nominal=monto,
+                usd_real=monto,
+                cubre_promo_usd=monto,
+                referencia=ref,
+                estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+                verificado_por_id=usuario_actual.id,
+                anulado=False,
+                categoria="TRASLADO_CAJA_ADMIN",
+                origen_tipo="TRASLADO_CAJA_ADMIN",
+                origen_id=cierre.id,
+                nota=f"Recepción efectivo cierre #{cierre.id} ({cierre.fecha} · {suc_nombre}) en Administración",
+            )
+        )
+
+    recepcion_info = {
+        "recibido": True,
+        "recibido_por": usuario_actual.nombre,
+        "recibido_en": datetime.now(timezone.utc).isoformat(),
+        "fecha_recepcion": hoy.isoformat(),
+        "monto_usd": float(monto),
+        "origen": inst_origen.nombre if inst_origen else "",
+        "destino": inst_destino.nombre if inst_destino else "",
+        "referencia": ref,
+        "nota": payload.nota.strip(),
+    }
+    resumen_op["recepcion_administracion"] = recepcion_info
+    cierre.resumen_json = json.dumps(resumen_op, ensure_ascii=False, default=str)
+
+    registrar_auditoria(
+        bd,
+        usuario_actual,
+        "CIERRE_DIARIO",
+        "RECIBIR_CAJA_ADMIN",
+        ref,
+        {"cierre_id": cierre.id, "fecha": cierre.fecha.isoformat(), "sucursal": suc_nombre},
+        recepcion_info,
+    )
+    bd.commit()
+    return {
+        "ok": True,
+        "cierre_id": cierre.id,
+        "recepcion_administracion": recepcion_info,
+        "mensaje": f"Recepción de efectivo confirmada ({monto} USD) -> {recepcion_info['destino'] or 'Administración'}.",
+    }

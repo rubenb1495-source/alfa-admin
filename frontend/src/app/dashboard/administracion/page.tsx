@@ -13,8 +13,10 @@ import {
   FileText,
   Landmark,
   Loader2,
+  Pencil,
   Receipt,
   ShieldCheck,
+  Trash2,
   Users,
   Wallet,
 } from "lucide-react";
@@ -263,6 +265,57 @@ export default function PaginaAdministracionFinanzas() {
   const [gastoBaseBs, setGastoBaseBs] = useState("");
   const [gastoExentoBs, setGastoExentoBs] = useState("");
   const [gastoObs, setGastoObs] = useState("");
+  const esDireccion = usuario?.rol === "DIRECCION";
+  const [gastoEditar, setGastoEditar] = useState<GastoItem | null>(null);
+  const [editGastoProv, setEditGastoProv] = useState("");
+  const [editGastoCat, setEditGastoCat] = useState("");
+  const [editGastoMontoUsd, setEditGastoMontoUsd] = useState("");
+  const [editGastoRef, setEditGastoRef] = useState("");
+  const [editGastoEstado, setEditGastoEstado] = useState<"PENDIENTE" | "PARCIAL" | "PAGADA">("PENDIENTE");
+  const [procesandoGasto, setProcesandoGasto] = useState(false);
+
+  const guardarEdicionGasto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gastoEditar) return;
+    setError(null);
+    setExito(null);
+    setProcesandoGasto(true);
+    try {
+      await solicitarApi(`/api/admin/gastos/${gastoEditar.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          proveedor: editGastoProv.trim(),
+          categoria: editGastoCat.trim(),
+          monto_total_usd: Number(editGastoMontoUsd),
+          referencia_pago: editGastoRef.trim(),
+          estado: editGastoEstado,
+        }),
+      });
+      setGastoEditar(null);
+      setExito("Gasto actualizado correctamente.");
+      await cargarTodo();
+    } catch (err) {
+      setError(err instanceof ErrorApi ? err.message : "No se pudo actualizar el gasto.");
+    } finally {
+      setProcesandoGasto(false);
+    }
+  };
+
+  const eliminarGastoRapido = async (g: GastoItem) => {
+    if (!esDireccion) return;
+    if (!window.confirm(`¿Eliminar permanentemente el gasto ${g.numero_factura || `#${g.id}`} (${g.razon_social})?`)) {
+      return;
+    }
+    setError(null);
+    setExito(null);
+    try {
+      await solicitarApi(`/api/admin/gastos/${g.id}`, { method: "DELETE" });
+      setExito(`Gasto ${g.numero_factura || `#${g.id}`} eliminado.`);
+      await cargarTodo();
+    } catch (err) {
+      setError(err instanceof ErrorApi ? err.message : "No se pudo eliminar el gasto.");
+    }
+  };
   const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [nominas, setNominas] = useState<NominaItem[]>([]);
   const [activos, setActivos] = useState<ActivoItem[]>([]);
@@ -855,15 +908,44 @@ export default function PaginaAdministracionFinanzas() {
                           </span>
                         </td>
                         {esAdmin && (
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5">
                             {g.estado !== "PAGADA" && (
                               <button
                                 type="button"
                                 onClick={() => void pagarGastoRapido(g)}
-                                className="rounded-lg bg-[#003566] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                                className="rounded-lg bg-[#003566] hover:bg-[#001D3D] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
                               >
                                 Pagar
                               </button>
+                            )}
+                            {esDireccion && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setGastoEditar(g);
+                                    setEditGastoProv(g.razon_social);
+                                    setEditGastoCat(g.categoria);
+                                    setEditGastoMontoUsd(String(g.monto_total_usd));
+                                    setEditGastoRef(g.referencia_pago || "");
+                                    setEditGastoEstado(
+                                      (g.estado as "PENDIENTE" | "PARCIAL" | "PAGADA") || "PENDIENTE"
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] text-[#003566] hover:bg-[#003566] hover:text-white px-2 py-1 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void eliminarGastoRapido(g)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 px-2 py-1 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Eliminar
+                                </button>
+                              </>
                             )}
                           </td>
                         )}
@@ -871,6 +953,91 @@ export default function PaginaAdministracionFinanzas() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {gastoEditar && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+                <h3 className="text-base font-black text-[#000814]">
+                  Editar Gasto #{gastoEditar.id}
+                </h3>
+                <form onSubmit={guardarEdicionGasto} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Proveedor</label>
+                    <input
+                      type="text"
+                      required
+                      value={editGastoProv}
+                      onChange={(e) => setEditGastoProv(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Categoría</label>
+                    <input
+                      type="text"
+                      required
+                      value={editGastoCat}
+                      onChange={(e) => setEditGastoCat(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Monto Total USD</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={editGastoMontoUsd}
+                        onChange={(e) => setEditGastoMontoUsd(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Estado</label>
+                      <select
+                        value={editGastoEstado}
+                        onChange={(e) =>
+                          setEditGastoEstado(e.target.value as "PENDIENTE" | "PARCIAL" | "PAGADA")
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        <option value="PENDIENTE">PENDIENTE</option>
+                        <option value="PARCIAL">PARCIAL</option>
+                        <option value="PAGADA">PAGADA</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Referencia</label>
+                    <input
+                      type="text"
+                      value={editGastoRef}
+                      onChange={(e) => setEditGastoRef(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGastoEditar(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={procesandoGasto}
+                      className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+                    >
+                      Guardar cambios
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
           )}

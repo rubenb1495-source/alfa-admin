@@ -248,9 +248,17 @@ export default function PaginaNuevaVentaPOS() {
         ]);
       const activas = respSuc.filter((s) => s.estado === "ACTIVA");
       setSucursales(activas);
-      const instPos = respInst.filter(
-        (i) => !i.nombre.toLowerCase().includes("cuenta por cobrar")
+      const tieneEfectivoTienda = respInst.some((i) =>
+        i.nombre.toLowerCase().includes("efectivo tienda")
       );
+      const instPos = respInst.filter((i) => {
+        const nom = i.nombre.trim().toLowerCase();
+        if (nom.includes("cuenta por cobrar")) return false;
+        // Las ventas en efectivo en POS entran a "Efectivo Tienda (Por Entregar a Admin)"
+        // y solo pasan a "Efectivo divisas" (Administración) cuando Administración confirma el cierre.
+        if (tieneEfectivoTienda && nom === "efectivo divisas") return false;
+        return true;
+      });
       setInstrumentos(instPos);
       setCatalogo(respCat.elementos);
       setUsuariosOperativos(respOps);

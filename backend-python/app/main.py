@@ -16,7 +16,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_rapidas, preparacion_masiva, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -540,6 +540,38 @@ async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
                 u.usuario = candidato
                 existentes_lower.add(candidato.lower())
             bd.commit()
+
+        # Nivelación idempotente de porcentaje de comisiones comerciales pasillo de 1% -> 2%
+        try:
+            from decimal import Decimal as _D2pct
+
+            _roles_2pct = {"ASESORA", "LIDER_VENTAS"}
+            _actualizados_2pct = 0
+            for _u in bd.query(Usuario).all():
+                if (_u.rol or "").upper() not in _roles_2pct:
+                    continue
+                if _u.comision_pasillo_pct is not None and _D2pct(str(_u.comision_pasillo_pct)) == _D2pct("1"):
+                    _u.comision_pasillo_pct = _D2pct("2.00")
+                    _actualizados_2pct += 1
+            if _actualizados_2pct:
+                bd.commit()
+                print(
+                    f"[SYNC-COMISIONES-2PCT] Actualizados {_actualizados_2pct} colaboradores de 1% a 2%",
+                    flush=True,
+                )
+        except Exception as _exc_2pct:
+            print(f"[SYNC-COMISIONES-2PCT] ERROR {_exc_2pct}", flush=True)
+            bd.rollback()
+
+        # Permitir cuentas_por_cobrar.venta_id NULL en PostgreSQL para CxC manuales
+        if motor.dialect.name == "postgresql":
+            try:
+                with motor.begin() as _con_cxc:
+                    _con_cxc.execute(
+                        text("ALTER TABLE cuentas_por_cobrar ALTER COLUMN venta_id DROP NOT NULL")
+                    )
+            except Exception:
+                pass
     finally:
         bd.close()
     yield
@@ -685,3 +717,4 @@ app.include_router(apertura.enrutador)
 app.include_router(contabilidad.enrutador)
 app.include_router(cierre_diario.enrutador)
 app.include_router(operaciones.enrutador)
+app.include_router(operaciones_rapidas.enrutador)

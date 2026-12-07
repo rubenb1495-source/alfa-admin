@@ -3,8 +3,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  FileSpreadsheet,
   History,
   Package,
+  Pencil,
   Plus,
   Search,
   Tag,
@@ -19,8 +21,14 @@ import {
   formatearPorcentaje,
   formatearUsd,
   normalizarSkuCliente,
+  obtenerToken,
   solicitarApi,
 } from "@/servicios/api";
+
+const URL_BASE_API_CAT =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type {
   ArticuloCatalogo,
@@ -65,6 +73,14 @@ export default function PaginaCatalogo() {
   const [costoReferencia, setCostoReferencia] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [errorModal, setErrorModal] = useState<string | null>(null);
+  const [exportandoExcel, setExportandoExcel] = useState(false);
+
+  // Modal editar artículo
+  const [artEditar, setArtEditar] = useState<ArticuloCatalogo | null>(null);
+  const [editSku, setEditSku] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editTipo, setEditTipo] = useState<TipoArticulo>("COMPONENTE");
+  const [editCat, setEditCat] = useState("");
 
   // Modal actualizar precio + historial
   const [articuloSeleccionado, setArticuloSeleccionado] =
@@ -254,19 +270,53 @@ export default function PaginaCatalogo() {
           </p>
         </div>
 
-        {gestionar && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setErrorModal(null);
-              setModalCrear(true);
+            disabled={exportandoExcel}
+            onClick={async () => {
+              setExportandoExcel(true);
+              setError(null);
+              try {
+                const token = obtenerToken();
+                const res = await fetch(`${URL_BASE_API_CAT}/api/catalogo/excel`, {
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+                if (!res.ok) throw new Error("No se pudo exportar Excel del catálogo.");
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "Catalogo_Alfa.xlsx";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Error exportando catálogo.");
+              } finally {
+                setExportandoExcel(false);
+              }
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-xs font-bold cursor-pointer disabled:opacity-50"
           >
-            <Plus className="w-4 h-4" />
-            Nuevo artículo
+            <FileSpreadsheet className="w-4 h-4" />
+            {exportandoExcel ? "Exportando..." : "Exportar Excel"}
           </button>
-        )}
+          {gestionar && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorModal(null);
+                setModalCrear(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Nuevo artículo
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Lista de precios exportable (solo LISTO, sin costos) */}
@@ -388,7 +438,23 @@ export default function PaginaCatalogo() {
                         {formatearUsd(art.costo_referencia_usd)}
                       </td>
                     )}
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      {gestionar && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArtEditar(art);
+                            setEditSku(art.sku);
+                            setEditDesc(art.descripcion);
+                            setEditTipo(art.tipo);
+                            setEditCat(art.categoria);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] text-[#003566] hover:bg-[#003566] hover:text-white text-xs font-bold cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Editar
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void abrirModalPrecios(art)}
@@ -408,6 +474,103 @@ export default function PaginaCatalogo() {
           </div>
         )}
       </div>
+
+      {artEditar && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-black text-[#000814]">
+              Editar Artículo · {artEditar.sku}
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError(null);
+                setGuardando(true);
+                try {
+                  await solicitarApi(`/api/catalogo/${artEditar.id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                      sku: editSku.trim(),
+                      descripcion: editDesc.trim(),
+                      tipo: editTipo,
+                      categoria: editCat.trim(),
+                    }),
+                  });
+                  setArtEditar(null);
+                  await cargarCatalogo();
+                } catch (err) {
+                  setError(err instanceof ErrorApi ? err.message : "No se pudo editar el artículo.");
+                } finally {
+                  setGuardando(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">SKU</label>
+                <input
+                  type="text"
+                  required
+                  value={editSku}
+                  onChange={(e) => setEditSku(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Descripción</label>
+                <input
+                  type="text"
+                  required
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tipo</label>
+                  <select
+                    value={editTipo}
+                    onChange={(e) => setEditTipo(e.target.value as TipoArticulo)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {TIPOS_ARTICULO.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Categoría</label>
+                  <input
+                    type="text"
+                    value={editCat}
+                    onChange={(e) => setEditCat(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setArtEditar(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardando}
+                  className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+                >
+                  Guardar cambios
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal crear artículo */}
       {modalCrear && (

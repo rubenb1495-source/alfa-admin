@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   Ban,
   CheckCircle2,
+  FileSpreadsheet,
   Loader2,
   Plus,
   TrendingDown,
@@ -19,8 +20,14 @@ import {
   esRolAdministrativo,
   formatearBs,
   formatearUsd,
+  obtenerToken,
   solicitarApi,
 } from "@/servicios/api";
+
+const URL_BASE_API_TESORERIA =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 
 import { usarAutoRefresco } from "@/lib/autoSync";
 interface InstrumentoSaldo {
@@ -105,6 +112,32 @@ export default function PaginaTesoreria() {
   const [referencia, setReferencia] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [exportandoExcel, setExportandoExcel] = useState(false);
+
+  const exportarExcelTesoreria = async () => {
+    setExportandoExcel(true);
+    setError(null);
+    try {
+      const token = obtenerToken();
+      const res = await fetch(`${URL_BASE_API_TESORERIA}/api/finanzas/tesoreria/excel`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("No se pudo exportar el Excel de Tesorería.");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Tesoreria_Alfa.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error exportando Excel de Tesorería.");
+    } finally {
+      setExportandoExcel(false);
+    }
+  };
 
   const cargarTodo = useCallback(async () => {
     setCargando(true);
@@ -320,14 +353,25 @@ export default function PaginaTesoreria() {
           </p>
         </div>
         {esAdmin && (
-          <button
-            type="button"
-            onClick={() => setMostrarForm((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#003566] px-4 py-2 text-xs font-bold text-white hover:bg-[#001D3D]"
-          >
-            <Plus className="h-4 w-4" />
-            {mostrarForm ? "Ocultar Formulario" : "Nuevo Movimiento"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportandoExcel}
+              onClick={() => void exportarExcelTesoreria()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] px-3.5 py-2 text-xs font-bold text-[#003566] cursor-pointer disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              {exportandoExcel ? "Exportando..." : "Exportar Excel"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMostrarForm((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#003566] px-4 py-2 text-xs font-bold text-white hover:bg-[#001D3D] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              {mostrarForm ? "Ocultar Formulario" : "+ Ingreso / Egreso / Cambio"}
+            </button>
+          </div>
         )}
       </div>
 

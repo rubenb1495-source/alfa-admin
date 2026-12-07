@@ -263,7 +263,7 @@ class CuentaPorCobrar(Base):
     __tablename__ = "cuentas_por_cobrar"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    venta_id: Mapped[int] = mapped_column(ForeignKey("ventas.id"), index=True, nullable=False)
+    venta_id: Mapped[int | None] = mapped_column(ForeignKey("ventas.id"), index=True, nullable=True)
     tipo: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("terceros.id"), nullable=True)
     monto_original_usd: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)

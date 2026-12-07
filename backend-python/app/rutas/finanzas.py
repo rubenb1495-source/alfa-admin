@@ -752,7 +752,7 @@ def calcular_reporte_comisiones(
 
     # Reglas oficiales de Comisiones Alfa Importaciones (SIEMPRE sobre Precio Promo USD, incluso en ventas Cashea/Regular,
     # excluyendo ventas ANULADA / DEVUELTA):
-    # - Asesor (ASESORA / TECNICO / otros no encargados): PASILLO -> 1%, LEAD -> 8%.
+    # - Asesor (ASESORA / TECNICO / otros no encargados): PASILLO -> 2%, LEAD -> 8%.
     # - Encargado de Tienda (ENCARGADO_TIENDA / compatibilidad LIDER): PASILLO -> 5%, LEAD -> 8%.
     # - Tienda (asesor_id is None): 0% en cualquier origen.
     # - Servicio Técnico / Mano de Obra (TipoArticulo.SERVICIO): 50% al tecnico_id (excluido de comisión por ventas).

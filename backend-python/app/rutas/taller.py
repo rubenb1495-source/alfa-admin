@@ -792,6 +792,54 @@ def actualizar_caso(
     return serializar_caso(caso_actualizado, hoy)
 
 
+@enrutador.delete("/casos/{caso_id}")
+def eliminar_caso(
+    caso_id: int,
+    usuario_actual: Usuario = Depends(requerir_roles(RolUsuario.DIRECCION)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Elimina permanentemente un caso de Taller (GT / ST) y sus dependencias (exclusivo DIRECCION)."""
+    caso = bd.query(CasoPostventa).filter(CasoPostventa.id == caso_id).first()
+    if caso is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caso no encontrado.")
+
+    numero_caso = caso.numero_caso
+
+    # Desvincular devoluciones/garantías que referencien este caso
+    from app.modelos_operaciones import DevolucionGarantia
+
+    bd.query(DevolucionGarantia).filter(
+        DevolucionGarantia.caso_taller_id == caso.id
+    ).update({DevolucionGarantia.caso_taller_id: None}, synchronize_session=False)
+
+    # Eliminar dependencias del caso
+    bd.query(RepuestoSolicitado).filter(RepuestoSolicitado.caso_id == caso.id).delete(
+        synchronize_session=False
+    )
+    bd.query(CasoPresupuesto).filter(CasoPresupuesto.caso_id == caso.id).delete(
+        synchronize_session=False
+    )
+    bd.query(CasoRepuestoUsado).filter(CasoRepuestoUsado.caso_id == caso.id).delete(
+        synchronize_session=False
+    )
+    # Revertir movimientos de inventario descontados para este caso (si los hubo)
+    bd.query(MovimientoInventario).filter(
+        MovimientoInventario.tipo == TipoMovimientoInventario.TALLER.value,
+        MovimientoInventario.documento_ref == numero_caso,
+    ).delete(synchronize_session=False)
+
+    bd.delete(caso)
+    bd.commit()
+
+    return {
+        "eliminado": True,
+        "caso_id": caso_id,
+        "numero_caso": numero_caso,
+        "eliminado_por": usuario_actual.nombre,
+        "mensaje": f"Caso {numero_caso} eliminado permanentemente.",
+    }
+
+
 # ---------------- Resumen Mensual del Técnico (sin costos) ----------------
 
 @enrutador.get("/resumen-tecnico")
@@ -902,7 +950,7 @@ def obtener_resumen_tecnico(
                     }
                 )
 
-    # Ventas donde el técnico figura como asesor (1% sobre Precio Promo USD de productos/equipos/componentes)
+    # Ventas donde el técnico figura como asesor (2% sobre Precio Promo USD de productos/equipos/componentes)
     ventas_como_asesor = (
         bd.query(Venta)
         .options(joinedload(Venta.detalles).joinedload(VentaDetalle.articulo))
@@ -921,7 +969,7 @@ def obtener_resumen_tecnico(
             if not es_servicio:
                 base_ventas_asesor += det.precio_promo_usd * Decimal(det.cantidad)
 
-    comision_asesor = (base_ventas_asesor * Decimal("0.01")).quantize(
+    comision_asesor = (base_ventas_asesor * Decimal("0.02")).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
     total_mes = pago_preparaciones + comision_servicios + comision_asesor

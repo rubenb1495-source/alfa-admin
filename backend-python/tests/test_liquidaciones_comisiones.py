@@ -136,7 +136,7 @@ def test_liquidacion_exitosa_bloqueo_doble_pago_y_anulacion(cliente: TestClient)
         f"/api/comisiones/reporte?fecha_inicio={hoy.isoformat()}&fecha_fin={hoy.isoformat()}&estado_comision=PENDIENTE",
         headers=cab,
     ).json()
-    assert rep_antes["resumen_general"]["pendiente_usd"] == pytest.approx(26.0)
+    assert rep_antes["resumen_general"]["pendiente_usd"] == pytest.approx(28.0)
     assert rep_antes["resumen_general"]["pagado_usd"] == pytest.approx(0.0)
 
     # 1. Liquidar ambas ventas (en Pago Móvil Bs a tasa 100 -> 2600 Bs)
@@ -158,10 +158,10 @@ def test_liquidacion_exitosa_bloqueo_doble_pago_y_anulacion(cliente: TestClient)
     liq = resp_liq.json()
     assert liq["codigo"].startswith(f"LIQ-{hoy.year}-")
     assert liq["cantidad_ventas"] == 2
-    assert liq["monto_pasillo_usd"] == pytest.approx(2.0)
+    assert liq["monto_pasillo_usd"] == pytest.approx(4.0)
     assert liq["monto_lead_usd"] == pytest.approx(24.0)
-    assert liq["monto_total_usd"] == pytest.approx(26.0)
-    assert liq["monto_bs"] == pytest.approx(2600.0)
+    assert liq["monto_total_usd"] == pytest.approx(28.0)
+    assert liq["monto_bs"] == pytest.approx(2800.0)
     assert liq["estado"] == "PAGADA"
 
     # Verificar comprobante PDF generado
@@ -203,7 +203,7 @@ def test_liquidacion_exitosa_bloqueo_doble_pago_y_anulacion(cliente: TestClient)
         f"/api/comisiones/reporte?fecha_inicio={hoy.isoformat()}&fecha_fin={hoy.isoformat()}&estado_comision=PENDIENTE",
         headers=cab,
     ).json()
-    assert rep_rev["resumen_general"]["pendiente_usd"] == pytest.approx(26.0)
+    assert rep_rev["resumen_general"]["pendiente_usd"] == pytest.approx(28.0)
     assert len(rep_rev["detalle_ventas"]) == 2
 
 

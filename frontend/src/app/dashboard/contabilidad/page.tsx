@@ -5,11 +5,14 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  FileSpreadsheet,
   Landmark,
   Loader2,
+  Pencil,
   Percent,
   Plus,
   Scale,
+  Trash2,
   TrendingUp,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
@@ -18,8 +21,14 @@ import {
   esInstrumentoLiquido,
   esRolAdministrativo,
   formatearUsd,
+  obtenerToken,
   solicitarApi,
 } from "@/servicios/api";
+
+const URL_BASE_API_CONTAB =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 
 import { usarAutoRefresco } from "@/lib/autoSync";
 type TabContab = "balance" | "pnl" | "rentabilidad" | "prestamos" | "diario";
@@ -121,6 +130,14 @@ interface InstrumentoSimple {
 export default function PaginaContabilidad() {
   const { usuario } = usarSesion();
   const esAdmin = usuario ? esRolAdministrativo(usuario.rol) : false;
+  const esDireccion = usuario?.rol === "DIRECCION";
+  const [prestEditar, setPrestEditar] = useState<PrestamoItem | null>(null);
+  const [editPrestAcreedor, setEditPrestAcreedor] = useState("");
+  const [editPrestConcepto, setEditPrestConcepto] = useState("");
+  const [editPrestCapital, setEditPrestCapital] = useState("");
+  const [editPrestTasa, setEditPrestTasa] = useState("");
+  const [editPrestEstado, setEditPrestEstado] = useState<"ACTIVO" | "PAGADO" | "ANULADO">("ACTIVO");
+  const [exportandoPrestExcel, setExportandoPrestExcel] = useState(false);
 
   const [tab, setTab] = useState<TabContab>("balance");
 
@@ -570,6 +587,38 @@ export default function PaginaContabilidad() {
                     <Plus className="h-4 w-4" />
                     Registrar Préstamo
                   </button>
+                  <button
+                    type="button"
+                    disabled={exportandoPrestExcel}
+                    onClick={async () => {
+                      setExportandoPrestExcel(true);
+                      setError(null);
+                      try {
+                        const token = obtenerToken();
+                        const res = await fetch(`${URL_BASE_API_CONTAB}/api/contabilidad/prestamos/excel`, {
+                          headers: token ? { Authorization: `Bearer ${token}` } : {},
+                        });
+                        if (!res.ok) throw new Error("No se pudo exportar Excel de préstamos.");
+                        const blob = await res.blob();
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "Prestamos_Alfa.xlsx";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        window.URL.revokeObjectURL(url);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Error exportando préstamos.");
+                      } finally {
+                        setExportandoPrestExcel(false);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] px-3.5 py-2 text-xs font-bold text-[#003566] cursor-pointer disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    {exportandoPrestExcel ? "Exportando..." : "Excel"}
+                  </button>
                 </form>
               )}
 
@@ -604,7 +653,7 @@ export default function PaginaContabilidad() {
                           </span>
                         </td>
                         {esAdmin && (
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
                             {p.estado === "ACTIVO" && (
                               <button
                                 type="button"
@@ -614,6 +663,48 @@ export default function PaginaContabilidad() {
                                 Pagar Cuota
                               </button>
                             )}
+                            {esDireccion && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPrestEditar(p);
+                                    setEditPrestAcreedor(p.acreedor);
+                                    setEditPrestConcepto(p.concepto || "");
+                                    setEditPrestCapital(String(p.capital_original_usd));
+                                    setEditPrestTasa(String(p.tasa_interes_mensual_pct));
+                                    setEditPrestEstado(
+                                      (p.estado as "ACTIVO" | "PAGADO" | "ANULADO") || "ACTIVO"
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] text-[#003566] hover:bg-[#003566] hover:text-white px-2 py-1 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!window.confirm(`¿Eliminar permanentemente el préstamo ${p.codigo} (${p.acreedor})?`)) return;
+                                    setError(null);
+                                    setExito(null);
+                                    try {
+                                      await solicitarApi(`/api/contabilidad/prestamos/${p.id}`, {
+                                        method: "DELETE",
+                                      });
+                                      setExito(`Préstamo ${p.codigo} eliminado.`);
+                                      await cargarTodo();
+                                    } catch (err) {
+                                      setError(err instanceof ErrorApi ? err.message : "No se pudo eliminar el préstamo.");
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 px-2 py-1 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Eliminar
+                                </button>
+                              </>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -621,6 +712,117 @@ export default function PaginaContabilidad() {
                   </tbody>
                 </table>
               </div>
+
+              {prestEditar && (
+                <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setError(null);
+                      setExito(null);
+                      setGuardando(true);
+                      try {
+                        const payload: Record<string, unknown> = {
+                          acreedor: editPrestAcreedor.trim(),
+                          concepto: editPrestConcepto.trim(),
+                          estado: editPrestEstado,
+                        };
+                        if (prestEditar.saldo_capital_usd === prestEditar.capital_original_usd) {
+                          payload.capital_original_usd = Number(editPrestCapital);
+                          payload.tasa_interes_mensual_pct = Number(editPrestTasa);
+                        }
+                        await solicitarApi(`/api/contabilidad/prestamos/${prestEditar.id}`, {
+                          method: "PATCH",
+                          body: JSON.stringify(payload),
+                        });
+                        setPrestEditar(null);
+                        setExito(`Préstamo ${prestEditar.codigo} actualizado.`);
+                        await cargarTodo();
+                      } catch (err) {
+                        setError(err instanceof ErrorApi ? err.message : "No se pudo editar el préstamo.");
+                      } finally {
+                        setGuardando(false);
+                      }
+                    }}
+                    className="w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+                  >
+                    <h3 className="text-base font-bold text-[#000814]">
+                      Editar Préstamo · {prestEditar.codigo}
+                    </h3>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Acreedor</label>
+                      <input
+                        type="text"
+                        required
+                        value={editPrestAcreedor}
+                        onChange={(e) => setEditPrestAcreedor(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Concepto</label>
+                      <input
+                        type="text"
+                        value={editPrestConcepto}
+                        onChange={(e) => setEditPrestConcepto(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Capital Orig. USD</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={editPrestCapital}
+                          onChange={(e) => setEditPrestCapital(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Tasa Mensual %</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={editPrestTasa}
+                          onChange={(e) => setEditPrestTasa(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Estado</label>
+                      <select
+                        value={editPrestEstado}
+                        onChange={(e) =>
+                          setEditPrestEstado(e.target.value as "ACTIVO" | "PAGADO" | "ANULADO")
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        <option value="ACTIVO">ACTIVO</option>
+                        <option value="PAGADO">PAGADO</option>
+                        <option value="ANULADO">ANULADO</option>
+                      </select>
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setPrestEditar(null)}
+                        className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={guardando}
+                        className="rounded-xl bg-[#003566] hover:bg-[#001D3D] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Guardar cambios
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
 
               {prestamoPagando && (
                 <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">

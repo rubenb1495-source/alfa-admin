@@ -25,10 +25,11 @@ RENOMBRES_INSTRUMENTOS: dict[str, str] = {
     "Bancamiga Pago Móvil": "Bancamiga (Bs)",
 }
 
-# Catálogo oficial exacto de 14 instrumentos financieros de Alfa Digital Store
+# Catálogo oficial de instrumentos financieros de Alfa Digital Store
 INSTRUMENTOS_INICIALES = [
     # Divisas / Cripto (PROMO, liquida_en_bs=False)
     ("Efectivo divisas", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, False, False),
+    ("Efectivo Tienda (Por Entregar a Admin)", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, False, False),
     ("Binance (USDT)", MonedaInstrumento.USDT.value, TipoPrecioInstrumento.PROMO.value, True, False),
     ("Zelle", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, True, False),
     ("Zinli", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, True, False),

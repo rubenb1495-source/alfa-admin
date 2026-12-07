@@ -453,60 +453,123 @@ def usuario_tiene_permiso(usuario: Usuario, clave: str, modo: str = "ver") -> bo
     return clave in efectivos or clave_editar(clave) in efectivos
 
 
-RUTAS_API_A_PERMISO: tuple[tuple[str, str], ...] = (
+# Rutas GET de consulta compartida que cualquier usuario autenticado necesita
+# para poblar selectores (sucursales, asesores/técnicos, métodos de pago, tasas).
+RUTAS_API_LECTURA_COMPARTIDA: tuple[str, ...] = (
+    "/api/sucursales",
+    "/api/usuarios/operativos",
+    "/api/finanzas/instrumentos",
+    "/api/finanzas/tasas/hoy",
+    "/api/tasas/hoy",
+    "/api/alertas",
+    "/api/logistica/verificadores",
+)
+
+# Cada prefijo apunta a una clave de permiso o a una tupla de claves alternativas
+# (basta con tener cualquiera de ellas). Prefijos más específicos van primero.
+RUTAS_API_A_PERMISO: tuple[tuple[str, str | tuple[str, ...]], ...] = (
     # Operaciones y Comercial (prefijos más específicos primero)
     ("/api/ventas/devoluciones", "garantias"),
+    ("/api/devoluciones-garantias", "garantias"),
     ("/api/devoluciones", "garantias"),
     ("/api/ventas/lider/cierre-diario", "cierre_diario_comercial"),
+    ("/api/lider/cierre-diario", "cierre_diario_comercial"),
     ("/api/ventas/lider", "panel_lider"),
+    ("/api/lider", "panel_lider"),
     ("/api/ventas/demanda-sin-stock", "demanda_sin_stock"),
+    ("/api/lider/demanda", "demanda_sin_stock"),
     ("/api/ventas/dashboard-vivo", "ventas_en_vivo"),
     ("/api/ventas/equipos-metas", "ventas_en_vivo"),
-    ("/api/ventas/reporte-excel", "ventas_en_vivo"),
-    ("/api/ventas", "ventas_pos"),
-    ("/api/clientes", "clientes"),
+    ("/api/ventas-en-vivo", "ventas_en_vivo"),
+    ("/api/ventas/reporte-excel", ("historial_ventas", "ventas_pos", "exportar_reportes", "ventas_en_vivo")),
+    ("/api/ventas/simular", "ventas_pos"),
+    ("/api/ventas", ("ventas_pos", "historial_ventas")),
+    ("/api/clientes", ("clientes", "ventas_pos", "cotizaciones")),
+    ("/api/terceros", ("clientes", "compras_logistica", "ventas_pos", "cotizaciones")),
     ("/api/cotizaciones", "cotizaciones"),
+    ("/api/finanzas/tasas", "tasas_diarias"),
     ("/api/tasas", "tasas_diarias"),
     ("/api/cierre-diario", "cierre_diario"),
     ("/api/catalogo", "catalogo_precios"),
     # Logística e Inventario
     ("/api/logistica/compras", "compras_logistica"),
-    ("/api/logistica/terceros", "compras_logistica"),
+    ("/api/logistica/importaciones", "compras_logistica"),
+    ("/api/logistica/proveedores", "compras_logistica"),
+    ("/api/logistica/terceros", ("compras_logistica", "clientes", "ventas_pos", "cotizaciones")),
     ("/api/logistica/guias", "guias_casillero"),
+    ("/api/logistica/trackings", "guias_casillero"),
     ("/api/logistica/transito", "recepcion_serial"),
+    ("/api/logistica/recepcion", "recepcion_serial"),
+    ("/api/recepcion-compras", "recepcion_serial"),
     ("/api/logistica/traslados", "traslados"),
     ("/api/logistica/trazabilidad", "trazabilidad_serial"),
     ("/api/inventario/trazabilidad", "trazabilidad_serial"),
     ("/api/importaciones", "importaciones_costeo"),
-    ("/api/logistica/inventario", "inventario_equipos"),
     ("/api/logistica/auditoria-inventario", "auditoria_inventario"),
+    ("/api/logistica/inventario", "inventario_equipos"),
+    ("/api/logistica/ingresos", "inventario_equipos"),
     ("/api/logistica/ajustes", "inventario_equipos"),
     ("/api/logistica/equipos", "inventario_equipos"),
     ("/api/logistica/componentes", "inventario_equipos"),
     ("/api/logistica/carga-masiva", "inventario_equipos"),
+    ("/api/logistica/masivo", "inventario_equipos"),
+    ("/api/logistica/importar", ("inventario_equipos", "compras_logistica")),
+    ("/api/logistica/plantillas", ("inventario_equipos", "compras_logistica")),
+    ("/api/logistica/plantilla", ("inventario_equipos", "compras_logistica")),
+    ("/api/inventario", "inventario_equipos"),
     ("/api/preparaciones", "taller_preparaciones"),
+    ("/api/preparacion/carga-masiva", "taller_preparaciones"),
     # Taller y Servicio Técnico
+    ("/api/compras/requisiciones-repuestos", ("taller_repuestos", "compras_logistica")),
     ("/api/recepcion-tecnica", "taller_recepcion"),
-    ("/api/taller/resumen-tecnico", "taller_resumen"),
+    ("/api/taller/recepciones", "taller_recepcion"),
+    ("/api/taller/recepcion", "taller_recepcion"),
+    ("/api/taller/preparaciones", "taller_preparaciones"),
+    ("/api/taller/preparacion-masiva", "taller_preparaciones"),
+    ("/api/taller/cola", ("taller_preparaciones", "taller_servicio")),
+    ("/api/taller/repuestos-solicitados", "taller_repuestos"),
     ("/api/taller/repuestos", "taller_repuestos"),
     ("/api/taller/requisiciones", "taller_repuestos"),
-    ("/api/taller/preparaciones", "taller_preparaciones"),
+    ("/api/taller/resumen-tecnico", "taller_resumen"),
+    ("/api/taller/mi-resumen", "taller_resumen"),
     ("/api/taller", "taller_servicio"),
     # Finanzas y Gestión Administrativa
     ("/api/direccion", "panel_direccion"),
+    ("/api/finanzas/tablero", "panel_direccion"),
     ("/api/tesoreria", "tesoreria"),
+    ("/api/finanzas/tesoreria", "tesoreria"),
+    ("/api/finanzas/instrumentos", ("tesoreria", "apertura_saldos")),
     ("/api/administracion/vueltos", "vueltos_pago_movil"),
+    ("/api/finanzas/vueltos", "vueltos_pago_movil"),
     ("/api/apertura", "apertura_saldos"),
+    ("/api/finanzas/apertura", "apertura_saldos"),
     ("/api/activos-fijos", "activos_fijos"),
+    ("/api/finanzas/activos-fijos", "activos_fijos"),
+    ("/api/finanzas/cierre-caja", "cierre_diario"),
     ("/api/finanzas/cashea", "cashea"),
     ("/api/finanzas/conciliacion", "conciliacion_bancaria"),
     ("/api/finanzas/comisiones", "comisiones"),
+    ("/api/finanzas/liquidaciones", "comisiones"),
     ("/api/comisiones", "comisiones"),
-    ("/api/finanzas/pagos", "clientes"),
-    ("/api/finanzas/cuentas-por-cobrar", "clientes"),
-    ("/api/contabilidad/balance-general", "estados_financieros"),
-    ("/api/contabilidad/estado-resultados", "estados_financieros"),
-    ("/api/contabilidad/rentabilidad-ventas", "estados_financieros"),
+    ("/api/finanzas/pagos", ("clientes", "ventas_pos", "cierre_diario")),
+    ("/api/finanzas/cuentas-por-cobrar", ("clientes", "ventas_pos")),
+    ("/api/finanzas/cxc", ("clientes", "ventas_pos")),
+    ("/api/finanzas/cierres-mensuales", ("reparto_utilidades", "gestion_contable")),
+    ("/api/finanzas/socios", "reparto_utilidades"),
+    ("/api/finanzas/utilidades", "reparto_utilidades"),
+    ("/api/finanzas/prestamos", "prestamos"),
+    ("/api/finanzas/gastos", "gastos"),
+    ("/api/finanzas/contabilidad", ("gestion_contable", "gastos")),
+    ("/api/finanzas/estado-resultados", ("estados_financieros", "gestion_contable", "gastos")),
+    ("/api/finanzas/estados", ("estados_financieros", "gestion_contable")),
+    ("/api/finanzas/fiscal", "gestion_fiscal"),
+    ("/api/finanzas/nomina", "gestion_laboral"),
+    ("/api/finanzas/auditoria", "auditoria"),
+    ("/api/finanzas/admin-importar", ("gastos", "gestion_contable", "gestion_fiscal", "gestion_laboral")),
+    ("/api/finanzas/admin-plantillas", ("gastos", "gestion_contable", "gestion_fiscal", "gestion_laboral")),
+    ("/api/contabilidad/balance-general", ("estados_financieros", "gestion_contable")),
+    ("/api/contabilidad/estado-resultados", ("estados_financieros", "gestion_contable")),
+    ("/api/contabilidad/rentabilidad-ventas", ("estados_financieros", "gestion_contable")),
     ("/api/contabilidad/prestamos", "prestamos"),
     ("/api/contabilidad/utilidades", "reparto_utilidades"),
     ("/api/contabilidad", "gestion_contable"),
@@ -516,18 +579,43 @@ RUTAS_API_A_PERMISO: tuple[tuple[str, str], ...] = (
     ("/api/admin/cxp", "gastos"),
     ("/api/admin/auditoria", "auditoria"),
     ("/api/admin/respaldo", "auditoria"),
+    ("/api/admin/reset-apertura", "apertura_saldos"),
+    ("/api/respaldo", "auditoria"),
     ("/api/admin", "gastos"),
     ("/api/usuarios", "usuarios_permisos"),
     ("/api/personal", "usuarios_permisos"),
 )
 
 
-def resolver_clave_modulo_api(ruta: str) -> str | None:
+def resolver_claves_modulo_api(ruta: str, metodo: str = "GET") -> tuple[str, ...] | None:
     ruta_l = (ruta or "").strip().lower()
-    for prefijo, clave in RUTAS_API_A_PERMISO:
+    metodo_u = (metodo or "GET").upper()
+
+    # Acciones especiales de anulación
+    if ruta_l.startswith("/api/ventas/") and ruta_l.endswith("/anular"):
+        return ("anular_operaciones",)
+
+    # Consultas GET compartidas (dropdowns / topbar): no bloquear por módulo
+    if metodo_u in {"GET", "HEAD", "OPTIONS"}:
+        for pref in RUTAS_API_LECTURA_COMPARTIDA:
+            if ruta_l == pref or ruta_l.startswith(f"{pref}/"):
+                return None
+
+    for prefijo, claves in RUTAS_API_A_PERMISO:
         if ruta_l == prefijo or ruta_l.startswith(f"{prefijo}/"):
-            return clave
+            if isinstance(claves, tuple):
+                return claves
+            return (claves,)
     return None
+
+
+def resolver_clave_modulo_api(ruta: str) -> str | None:
+    claves = resolver_claves_modulo_api(ruta, "GET")
+    if claves:
+        return claves[0]
+    # Si es una ruta de lectura compartida, intentar resolver con método POST para diagnóstico
+    claves_w = resolver_claves_modulo_api(ruta, "POST")
+    return claves_w[0] if claves_w else None
 
 
 def usuario_autorizado_por_permisos(
@@ -537,19 +625,25 @@ def usuario_autorizado_por_permisos(
 ) -> bool | None:
     """
     Evalúa permisos personalizados del usuario contra la ruta y método HTTP.
-    - Retorna None si el usuario NO tiene permisos personalizados (hereda del rol).
-    - Para GET/HEAD/OPTIONS exige permiso de Ver (`clave` o `clave:editar`).
-    - Para POST/PUT/PATCH/DELETE exige permiso de Editar (`clave:editar`).
+    - Retorna None si el usuario NO tiene permisos personalizados (hereda del rol),
+      o si la ruta es de consulta compartida.
+    - Para GET/HEAD/OPTIONS exige permiso de Ver (`clave` o `clave:editar`) en cualquiera de las claves aplicables.
+    - Para POST/PUT/PATCH/DELETE exige permiso de Editar (`clave:editar`) en cualquiera de las claves aplicables.
     """
     if parsear_permisos_personalizados(getattr(usuario, "permisos_personalizados", None)) is None:
         return None
-    clave = resolver_clave_modulo_api(ruta)
-    if clave is None:
+    claves = resolver_claves_modulo_api(ruta, metodo)
+    if not claves:
         return None
     es_lectura = (metodo or "GET").upper() in {"GET", "HEAD", "OPTIONS"}
-    if es_lectura or clave not in CLAVES_CON_EDICION:
-        return usuario_tiene_permiso(usuario, clave, modo="ver")
-    return usuario_tiene_permiso(usuario, clave, modo="editar")
+    for clave in claves:
+        if es_lectura or clave not in CLAVES_CON_EDICION:
+            if usuario_tiene_permiso(usuario, clave, modo="ver"):
+                return True
+        else:
+            if usuario_tiene_permiso(usuario, clave, modo="editar"):
+                return True
+    return False
 
 
 def require_permission(

@@ -9,9 +9,11 @@ import {
   Copy,
   FileText,
   Plus,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import BuscadorTabla from "@/componentes/BuscadorTabla";
+import { usarSesion } from "@/contexto/SesionContexto";
 import { ErrorApi, formatearUsd, solicitarApi } from "@/servicios/api";
 import type { Sucursal } from "@/tipos/dominio";
 import type { CasoPostventa, EstadoCaso, TipoCaso } from "@/tipos/taller";
@@ -31,7 +33,10 @@ const ESTADOS_CASO: EstadoCaso[] = [
 ];
 
 export default function PaginaCasosTaller() {
+  const { usuario } = usarSesion();
+  const esDireccion = usuario?.rol === "DIRECCION";
   const [casos, setCasos] = useState<CasoPostventa[]>([]);
+  const [eliminandoId, setEliminandoId] = useState<number | null>(null);
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -233,6 +238,32 @@ export default function PaginaCasosTaller() {
       );
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const eliminarCaso = async (caso: CasoPostventa) => {
+    if (!esDireccion) return;
+    const confirmado = window.confirm(
+      `¿Eliminar permanentemente el caso ${caso.numero_caso} (${caso.descripcion_equipo})?\n\nEsta acción no se puede deshacer y eliminará sus presupuestos y repuestos asociados.`
+    );
+    if (!confirmado) return;
+    setError(null);
+    setExito(null);
+    setEliminandoId(caso.id);
+    try {
+      await solicitarApi(`/api/taller/casos/${caso.id}`, {
+        method: "DELETE",
+      });
+      setExito(`Caso ${caso.numero_caso} eliminado permanentemente.`);
+      await cargarDatos();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo eliminar el caso."
+      );
+    } finally {
+      setEliminandoId(null);
     }
   };
 
@@ -441,6 +472,19 @@ export default function PaginaCasosTaller() {
                     <Wrench className="w-3.5 h-3.5 text-[#003566]" />
                     Actualizar caso
                   </button>
+
+                  {esDireccion && (
+                    <button
+                      type="button"
+                      disabled={eliminandoId === c.id}
+                      onClick={() => void eliminarCaso(c)}
+                      title="Eliminar caso (solo Dirección)"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {eliminandoId === c.id ? "Eliminando..." : "Eliminar"}
+                    </button>
+                  )}
                 </div>
               </div>
 

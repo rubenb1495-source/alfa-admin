@@ -11,6 +11,7 @@ import {
   Copy,
   CreditCard,
   Eye,
+  FileSpreadsheet,
   Globe,
   History,
   Loader2,
@@ -34,8 +35,14 @@ import {
   fechaHoyCaracas,
   formatearBs,
   formatearUsd,
+  obtenerToken,
   solicitarApi,
 } from "@/servicios/api";
+
+const URL_BASE_API_CIERRE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 import type { Sucursal } from "@/tipos/dominio";
 import type {
   CierreDiarioHistorialItem,
@@ -72,9 +79,37 @@ export default function PaginaCierreDiario() {
 
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const [recibiendoId, setRecibiendoId] = useState<number | null>(null);
+  const [exportandoExcel, setExportandoExcel] = useState(false);
+
+  const exportarExcelCierres = async () => {
+    setExportandoExcel(true);
+    setError(null);
+    try {
+      const token = obtenerToken();
+      const res = await fetch(`${URL_BASE_API_CIERRE}/api/cierre-diario/excel`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("No se pudo exportar el Excel de cierres.");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Cierres_Diarios_Alfa.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error exportando Excel.");
+    } finally {
+      setExportandoExcel(false);
+    }
+  };
   const [copiadoOk, setCopiadoOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
+  const esAdminRecepcion = ["DIRECCION", "ADMINISTRACION"].includes(rolUsuario);
 
   useEffect(() => {
     if (!esEjecutivo && usuarioSucursalId) {
@@ -278,8 +313,148 @@ export default function PaginaCierreDiario() {
     (s) => !s.nombre.toLowerCase().includes("almac")
   );
 
+  const obtenerEfectivoUsdCierre = (h: CierreDiarioHistorialItem): number => {
+    const rec = (
+      h.resumen as unknown as {
+        recepcion_administracion?: { monto_usd?: number };
+        recibido_por_instrumento?: Array<{
+          instrumento?: string;
+          moneda?: string;
+          total_usd?: number;
+        }>;
+      }
+    );
+    if (rec?.recepcion_administracion?.monto_usd !== undefined) {
+      return Number(rec.recepcion_administracion.monto_usd || 0);
+    }
+    let total = 0;
+    for (const it of rec?.recibido_por_instrumento || []) {
+      const nom = (it.instrumento || "").toLowerCase();
+      const mon = (it.moneda || "").toUpperCase();
+      if (mon === "USD" && nom.includes("efectivo") && !nom.includes("caja chica")) {
+        total += Number(it.total_usd || 0);
+      }
+    }
+    return Math.round(total * 100) / 100;
+  };
+
+  const obtenerRecepcionCierre = (h: CierreDiarioHistorialItem) => {
+    return (
+      (
+        h.resumen as unknown as {
+          recepcion_administracion?: {
+            recibido?: boolean;
+            recibido_por?: string;
+            fecha_recepcion?: string;
+            monto_usd?: number;
+            destino?: string;
+          };
+        }
+      )?.recepcion_administracion ?? null
+    );
+  };
+
+  const cierresPendientesAdmin = useMemo(() => {
+    if (!esAdminRecepcion) return [];
+    return historial.filter((h) => !obtenerRecepcionCierre(h)?.recibido);
+  }, [esAdminRecepcion, historial]);
+
+  const totalPendienteAdminUsd = useMemo(
+    () =>
+      cierresPendientesAdmin.reduce(
+        (acc, c) => acc + obtenerEfectivoUsdCierre(c),
+        0
+      ),
+    [cierresPendientesAdmin]
+  );
+
+  const recibirCajaEnAdmin = async (h: CierreDiarioHistorialItem) => {
+    if (!esAdminRecepcion) return;
+    const efectivoUsd = obtenerEfectivoUsdCierre(h);
+    const confirmado = window.confirm(
+      `¿Confirmar recepción física en Administración del efectivo del cierre #${h.id} (${h.fecha} · ${h.sucursal_nombre}) por ${formatearUsd(efectivoUsd)}?`
+    );
+    if (!confirmado) return;
+    setError(null);
+    setExito(null);
+    setRecibiendoId(h.id);
+    try {
+      const resp = await solicitarApi<{ mensaje?: string }>(
+        `/api/cierre-diario/${h.id}/recibir-caja`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        }
+      );
+      setExito(
+        resp.mensaje ||
+          `Recepción de efectivo del cierre #${h.id} confirmada en Administración.`
+      );
+      await cargarHistorial();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo confirmar la recepción del efectivo."
+      );
+    } finally {
+      setRecibiendoId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {esAdminRecepcion && cierresPendientesAdmin.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-black text-[#000814]">
+                  Efectivo de Cierres Pendiente por Recibir en Administración ({cierresPendientesAdmin.length})
+                </h3>
+                <p className="text-xs text-amber-900">
+                  Al confirmar la recepción física al día siguiente, el efectivo pasa automáticamente de{" "}
+                  <strong>Efectivo Tienda (Por Entregar)</strong> a <strong>Efectivo divisas (Administración)</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-white border border-amber-200 text-xs font-black text-[#003566] tabular-nums">
+              Total por recibir: {formatearUsd(totalPendienteAdminUsd)}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {cierresPendientesAdmin.slice(0, 6).map((c) => (
+              <div
+                key={`pend-${c.id}`}
+                className="bg-white rounded-xl border border-amber-200 p-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#000814] truncate">
+                    {c.fecha} · {c.sucursal_nombre}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Resp.: {c.encargado_tienda_nombre} · Efectivo:{" "}
+                    <strong className="text-emerald-700 tabular-nums">
+                      {formatearUsd(obtenerEfectivoUsdCierre(c))}
+                    </strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={recibiendoId === c.id}
+                  onClick={() => void recibirCajaEnAdmin(c)}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {recibiendoId === c.id ? "Confirmando..." : "Confirmar"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Cabecera */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -293,31 +468,42 @@ export default function PaginaCierreDiario() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setPestana("hoy")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-              pestana === "hoy"
-                ? "bg-[#003566] text-white shadow-xs"
-                : "text-slate-600 hover:text-[#000814]"
-            }`}
+            disabled={exportandoExcel}
+            onClick={() => void exportarExcelCierres()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-xs font-bold cursor-pointer disabled:opacity-50"
           >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            Cierre del Día
+            <FileSpreadsheet className="w-4 h-4" />
+            {exportandoExcel ? "Exportando..." : "Exportar Excel"}
           </button>
-          <button
-            type="button"
-            onClick={() => setPestana("historial")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-              pestana === "historial"
-                ? "bg-[#003566] text-white shadow-xs"
-                : "text-slate-600 hover:text-[#000814]"
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            Historial de Cierres
-          </button>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setPestana("hoy")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                pestana === "hoy"
+                  ? "bg-[#003566] text-white shadow-xs"
+                  : "text-slate-600 hover:text-[#000814]"
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              Cierre del Día
+            </button>
+            <button
+              type="button"
+              onClick={() => setPestana("historial")}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                pestana === "historial"
+                  ? "bg-[#003566] text-white shadow-xs"
+                  : "text-slate-600 hover:text-[#000814]"
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              Historial de Cierres
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1097,11 +1283,14 @@ export default function PaginaCierreDiario() {
                     <th className="px-4 py-3">Encargado de Tienda</th>
                     <th className="px-4 py-3">Tasas</th>
                     <th className="px-4 py-3 text-right">Ventas USD</th>
+                    <th className="px-4 py-3">Recepción Admin</th>
                     <th className="px-4 py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {historial.map((h) => (
+                  {historial.map((h) => {
+                    const rec = obtenerRecepcionCierre(h);
+                    return (
                     <tr key={h.id} className="hover:bg-[#EDF3FA]/40">
                       <td className="px-4 py-3 text-xs">
                         <p className="font-bold text-[#000814]">{h.fecha}</p>
@@ -1116,7 +1305,35 @@ export default function PaginaCierreDiario() {
                       <td className="px-4 py-3 text-right font-black text-emerald-700">
                         {formatearUsd(h.resumen?.ventas_dia?.total_promo_usd ?? 0)}
                       </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {rec?.recibido ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Recibido
+                            </span>
+                            <p className="text-[10px] text-slate-500 mt-0.5">
+                              {rec.recibido_por || "Admin"} · {formatearUsd(Number(rec.monto_usd || 0))}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            Pendiente ({formatearUsd(obtenerEfectivoUsdCierre(h))})
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        {esAdminRecepcion && !rec?.recibido && (
+                          <button
+                            type="button"
+                            disabled={recibiendoId === h.id}
+                            onClick={() => void recibirCajaEnAdmin(h)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#003566] hover:bg-[#001D3D] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {recibiendoId === h.id ? "Confirmando..." : "Recibir"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setHistDetalle(h)}
@@ -1141,7 +1358,8 @@ export default function PaginaCierreDiario() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -147,3 +147,58 @@ def test_control_accesos_permisos_personalizados_restauracion_y_rbac(
         json={"permisos": ["gastos"], "restaurar_defecto": False},
     )
     assert r_forb.status_code == 403
+
+
+def test_cobertura_total_rutas_api_y_asesora_con_permisos() -> None:
+    from types import SimpleNamespace
+    from app.main import app as fastapi_app
+    from app.utils.permisos import (
+        RUTAS_API_LECTURA_COMPARTIDA,
+        resolver_clave_modulo_api,
+        usuario_autorizado_por_permisos,
+    )
+
+    # 1. Ninguna ruta de negocio puede quedar sin mapeo en RUTAS_API_A_PERMISO
+    sin_mapa = []
+    for p in fastapi_app.openapi()["paths"]:
+        if p.startswith("/api/auth") or p in ("/api/health", "/api/salud", "/api/sistema/sync-version"):
+            continue
+        if any(p == pref or p.startswith(pref + "/") for pref in RUTAS_API_LECTURA_COMPARTIDA):
+            continue
+        if resolver_clave_modulo_api(p) is None:
+            sin_mapa.append(p)
+    assert sin_mapa == [], f"Rutas API sin mapeo de permiso: {sin_mapa}"
+
+    # 2. Una ASESORA con permisos personalizados accede a los módulos otorgados y a consultas compartidas
+    asesora = SimpleNamespace(
+        rol="ASESORA",
+        correo="asesora@alfa.local",
+        permisos_personalizados=[
+            "historial_ventas",
+            "ventas_en_vivo",
+            "cierre_diario_comercial",
+            "activos_fijos",
+            "vueltos_pago_movil",
+            "clientes",
+            "inventario_equipos:editar",
+            "taller_recepcion:editar",
+            "taller_repuestos",
+            "taller_resumen",
+        ],
+    )
+    assert usuario_autorizado_por_permisos(asesora, "/api/ventas", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/ventas/dashboard-vivo", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/ventas/lider/cierre-diario", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/activos-fijos", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/administracion/vueltos", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/finanzas/cuentas-por-cobrar", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/inventario/equipos/1/estado", "PATCH") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/taller/recepciones", "POST") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/taller/repuestos-solicitados", "GET") is True
+    assert usuario_autorizado_por_permisos(asesora, "/api/taller/resumen-tecnico", "GET") is True
+    # Consultas compartidas (dropdowns) no se bloquean por usuarios_permisos
+    assert usuario_autorizado_por_permisos(asesora, "/api/usuarios/operativos", "GET") is None
+    assert usuario_autorizado_por_permisos(asesora, "/api/sucursales", "GET") is None
+    # Módulos NO otorgados siguen bloqueados
+    assert usuario_autorizado_por_permisos(asesora, "/api/finanzas/tesoreria", "GET") is False
+    assert usuario_autorizado_por_permisos(asesora, "/api/ventas/1/anular", "POST") is False

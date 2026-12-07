@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plane,
+  Plus,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -98,6 +99,7 @@ export default function DisenoDashboard({
   const [sidebarColapsado, setSidebarColapsado] = useState(false);
   const [modalTasasAbierto, setModalTasasAbierto] = useState(false);
   const [modalClaveAbierto, setModalClaveAbierto] = useState(false);
+  const [menuRapidoAbierto, setMenuRapidoAbierto] = useState(false);
   const [modalPasskeyAbierto, setModalPasskeyAbierto] = useState(false);
   const [menuPerfilAbierto, setMenuPerfilAbierto] = useState(false);
   const [avisoPermiso, setAvisoPermiso] = useState<string | null>(null);
@@ -800,8 +802,54 @@ export default function DisenoDashboard({
               </button>
             </div>
 
-            {/* Derecha: En vivo + Instalar PWA + Sucursal + Perfil + Campana Alertas al extremo derecho */}
+            {/* Derecha: Acción Rápida + En vivo + Instalar PWA + Sucursal + Perfil + Campana Alertas al extremo derecho */}
             <div className="flex items-center gap-2 text-xs ml-auto">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuRapidoAbierto((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  title="Accesos rápidos para registrar movimientos o ver reportes"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Acción Rápida</span>
+                </button>
+                {menuRapidoAbierto && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setMenuRapidoAbierto(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-64 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl py-2 overflow-hidden">
+                      <p className="px-3.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        Registrar movimiento
+                      </p>
+                      {[
+                        { href: "/dashboard/ventas/nueva", label: "Nueva Venta (POS)", perm: "ventas_pos", fb: true },
+                        { href: "/dashboard/administracion", label: "Nuevo Gasto Operativo", perm: "gastos", fb: esAdmin },
+                        { href: "/dashboard/finanzas/tesoreria", label: "Tesorería (Ingreso / Egreso / Cambio)", perm: "tesoreria", fb: esAdmin },
+                        { href: "/dashboard/finanzas/pagos", label: "Pagos y Nueva CxC", perm: "clientes", fb: esAdmin },
+                        { href: "/dashboard/logistica/traslados", label: "Nuevo Traslado de Inventario", perm: "traslados", fb: true },
+                        { href: "/dashboard/cierre-diario", label: "Cierre Diario de Tienda", perm: "cierre_diario", fb: true },
+                        { href: "/dashboard/finanzas/conciliacion", label: "Conciliación Bancaria", perm: "conciliacion_bancaria", fb: esAdmin },
+                        { href: "/dashboard/logistica/auditoria-inventario", label: "Auditoría Semanal y 80/20", perm: "auditoria_inventario", fb: true },
+                      ]
+                        .filter((item) => tieneMod(item.perm, item.fb))
+                        .map((item) => (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMenuRapidoAbierto(false)}
+                            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#000814] hover:bg-[#EDF3FA] hover:text-[#003566] transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#003566] shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        ))}
+                    </div>
+                  </>
+                )}
+              </div>
               <span
                 title="Sincronización automática activa: cualquier traslado o movimiento actualiza el sistema sin reiniciar"
                 className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
@@ -899,7 +947,7 @@ export default function DisenoDashboard({
           alCerrar={() => setModalPasskeyAbierto(false)}
         />
 
-        <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto min-w-0">
+        <main className="flex-1 p-4 sm:p-5 lg:p-7 max-w-[1480px] w-full mx-auto min-w-0">
           {avisoPermiso && (
             <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
               <span className="flex items-center gap-2">

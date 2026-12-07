@@ -29,36 +29,108 @@
 body {
   background-color: var(--alfa-fondo);
   background-image:
-    radial-gradient(at 88% 8%, rgba(0, 53, 102, 0.055) 0px, transparent 48%),
-    radial-gradient(at 10% 88%, rgba(0, 29, 61, 0.03) 0px, transparent 52%),
+    radial-gradient(at 88% 8%, rgba(0, 53, 102, 0.06) 0px, transparent 46%),
+    radial-gradient(at 10% 88%, rgba(0, 29, 61, 0.035) 0px, transparent 50%),
     linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
   background-attachment: fixed;
   color: var(--alfa-marino);
   font-family: "Neue Montreal", var(--font-plus-jakarta), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Superficies translúcidas claras (glassmorphism sutil) en paneles y tarjetas del dashboard */
-main .bg-white.rounded-2xl {
-  background-color: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-color: rgba(226, 232, 240, 0.85);
-  box-shadow: 0 8px 30px rgba(0, 29, 61, 0.04);
+/* ============================================================================
+   SISTEMA VISUAL UNIFICADO ALFA IMPORTACIONES (ESTILO PANEL DE VENTAS)
+   Aplica consistencia, contraste, legibilidad y botones visibles en todos los paneles.
+   ============================================================================ */
+
+/* Superficies y tarjetas elevadas con borde limpio y sombra multicapa */
+main .bg-white.rounded-2xl,
+main .bg-white.rounded-3xl {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow:
+    0 1px 2px rgba(0, 29, 61, 0.04),
+    0 8px 24px -12px rgba(0, 29, 61, 0.08);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
 }
 
-/* Encabezados de tabla claros translúcidos */
+/* Encabezados de página con jerarquía nítida */
+main h1,
+main h2 {
+  letter-spacing: -0.02em;
+  color: #000814;
+}
+
+/* Botones y enlaces-botón siempre visibles, con micro-interacción y sin deformarse */
+main button:not(:disabled),
+main a[class*="rounded-xl"],
+main a[class*="rounded-lg"] {
+  cursor: pointer;
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms ease;
+}
+
+main button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+main button svg,
+main a svg {
+  flex-shrink: 0;
+}
+
+/* Botones dentro de tablas: siempre legibles, sin cortes ni saltos feos */
+main table button,
+main table a[class*="rounded-"] {
+  white-space: nowrap;
+}
+
+/* Botón primario Azul Alfa (#003566) con elevación moderna */
+main .bg-\[\#003566\],
+header .bg-\[\#003566\] {
+  box-shadow: 0 2px 8px -2px rgba(0, 53, 102, 0.38);
+}
+
+main .bg-\[\#003566\]:hover,
+header .bg-\[\#003566\]:hover {
+  box-shadow: 0 4px 14px -2px rgba(0, 29, 61, 0.48);
+}
+
+/* Encabezados de tabla estilo Panel de Ventas: limpios, legibles y consistentes */
 table thead {
-  background-color: rgba(237, 243, 250, 0.72);
+  background-color: rgba(237, 243, 250, 0.78);
   color: #001d3d;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+table thead th {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+table tbody td {
+  vertical-align: middle;
 }
 
 /* Foco consistente con Azul Alfa (#003566) en inputs y selectores */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
 input:not([type="checkbox"]):not([type="radio"]):focus,
 select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--alfa-azul);
-  box-shadow: 0 0 0 2px rgba(0, 53, 102, 0.22);
+  box-shadow: 0 0 0 3px rgba(0, 53, 102, 0.18);
 }
 
 /* Alineación tabular-nums en cifras, precios, tasas y columnas numéricas */
@@ -74,6 +146,27 @@ tbody tr {
 }
 tbody tr:hover {
   background-color: rgba(237, 243, 250, 0.65);
+}
+
+/* Scrollbars modernos y discretos en tablas y sidebar */
+.overflow-x-auto::-webkit-scrollbar,
+aside::-webkit-scrollbar {
+  height: 7px;
+  width: 7px;
+}
+.overflow-x-auto::-webkit-scrollbar-track,
+aside::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 999px;
+}
+.overflow-x-auto::-webkit-scrollbar-thumb,
+aside::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+.overflow-x-auto::-webkit-scrollbar-thumb:hover,
+aside::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 /* Animación de entrada del Splash Alfa */

@@ -1,14 +1,34 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, CheckSquare, Copy, Lock } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  CheckSquare,
+  Copy,
+  FileSpreadsheet,
+  Lock,
+  Pencil,
+  Plus,
+} from "lucide-react";
 import BuscadorTabla from "@/componentes/BuscadorTabla";
 import { usarSesion } from "@/contexto/SesionContexto";
 import {
   copiarTextoPortapapeles,
   formatearWhatsAppPago,
 } from "@/lib/whatsapp";
-import { ErrorApi, fechaHoyCaracas, formatearUsd, solicitarApi } from "@/servicios/api";
+import {
+  ErrorApi,
+  fechaHoyCaracas,
+  formatearUsd,
+  obtenerToken,
+  solicitarApi,
+} from "@/servicios/api";
+
+const URL_BASE_API_PAGOS =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 import type { TasaHoy } from "@/tipos/dominio";
 import type {
   CuentaPorCobrarResumen,
@@ -19,6 +39,8 @@ import type {
 import { usarAutoRefresco } from "@/lib/autoSync";
 export default function PaginaFinanzasPagos() {
   const { usuario } = usarSesion();
+  const esDireccion = usuario?.rol === "DIRECCION";
+  const esAdmin = usuario?.rol === "DIRECCION" || usuario?.rol === "ADMINISTRACION";
   const [pagos, setPagos] = useState<PagoBandeja[]>([]);
   const [cuentas, setCuentas] = useState<CuentaPorCobrarResumen[]>([]);
   const [instrumentos, setInstrumentos] = useState<InstrumentoFinanciero[]>([]);
@@ -35,6 +57,20 @@ export default function PaginaFinanzasPagos() {
   const [instAbono, setInstAbono] = useState("");
   const [montoAbono, setMontoAbono] = useState("");
   const [refAbono, setRefAbono] = useState("");
+
+  // Modal + Nueva CxC manual
+  const [modalNuevaCxc, setModalNuevaCxc] = useState(false);
+  const [nuevaClienteNombre, setNuevaClienteNombre] = useState("");
+  const [nuevaMontoUsd, setNuevaMontoUsd] = useState("");
+  const [nuevaNotaRef, setNuevaNotaRef] = useState("");
+  const [nuevaObs, setNuevaObs] = useState("");
+  const [guardandoCxc, setGuardandoCxc] = useState(false);
+
+  // Modal Editar CxC (DIRECCION)
+  const [cxcEditar, setCxcEditar] = useState<CuentaPorCobrarResumen | null>(null);
+  const [editSaldoUsd, setEditSaldoUsd] = useState("");
+  const [editEstado, setEditEstado] = useState<"PENDIENTE" | "PAGADA" | "ANULADA">("PENDIENTE");
+  const [exportandoExcel, setExportandoExcel] = useState(false);
 
   const cargarDatos = useCallback(async () => {
     setCargando(true);
@@ -83,6 +119,84 @@ export default function PaginaFinanzasPagos() {
       setError(
         err instanceof ErrorApi ? err.message : "Error al confirmar el pago."
       );
+    }
+  };
+
+  const crearCxcManual = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    setExito(null);
+    setGuardandoCxc(true);
+    try {
+      await solicitarApi("/api/finanzas/cuentas-por-cobrar", {
+        method: "POST",
+        body: JSON.stringify({
+          cliente_nombre: nuevaClienteNombre.trim(),
+          monto_original_usd: Number(nuevaMontoUsd),
+          nro_nota_anterior: nuevaNotaRef.trim(),
+          observaciones: nuevaObs.trim(),
+        }),
+      });
+      setModalNuevaCxc(false);
+      setNuevaClienteNombre("");
+      setNuevaMontoUsd("");
+      setNuevaNotaRef("");
+      setNuevaObs("");
+      setExito("Cuenta por cobrar registrada correctamente.");
+      await cargarDatos();
+    } catch (err) {
+      setError(err instanceof ErrorApi ? err.message : "No se pudo crear la CxC.");
+    } finally {
+      setGuardandoCxc(false);
+    }
+  };
+
+  const guardarEdicionCxc = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!cxcEditar) return;
+    setError(null);
+    setExito(null);
+    setGuardandoCxc(true);
+    try {
+      await solicitarApi(`/api/finanzas/cuentas-por-cobrar/${cxcEditar.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          saldo_pendiente_usd: Number(editSaldoUsd),
+          estado: editEstado,
+        }),
+      });
+      setCxcEditar(null);
+      setExito("Cuenta por cobrar actualizada correctamente.");
+      await cargarDatos();
+    } catch (err) {
+      setError(err instanceof ErrorApi ? err.message : "No se pudo editar la CxC.");
+    } finally {
+      setGuardandoCxc(false);
+    }
+  };
+
+  const exportarExcelCxc = async () => {
+    setExportandoExcel(true);
+    setError(null);
+    try {
+      const token = obtenerToken();
+      const res = await fetch(`${URL_BASE_API_PAGOS}/api/finanzas/cuentas-por-cobrar/excel`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("No se pudo exportar el Excel de CxC.");
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Cuentas_por_Cobrar_Alfa.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error exportando Excel de CxC.");
+    } finally {
+      setExportandoExcel(false);
     }
   };
 
@@ -199,18 +313,41 @@ export default function PaginaFinanzasPagos() {
           </p>
         </div>
 
-        <select
-          value={filtroInst}
-          onChange={(e) => setFiltroInst(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-        >
-          <option value="">Todos los instrumentos</option>
-          {instrumentos.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.nombre}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {esAdmin && (
+            <>
+              <button
+                type="button"
+                disabled={exportandoExcel}
+                onClick={() => void exportarExcelCxc()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                {exportandoExcel ? "Exportando..." : "Exportar CxC Excel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalNuevaCxc(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Nueva CxC
+              </button>
+            </>
+          )}
+          <select
+            value={filtroInst}
+            onChange={(e) => setFiltroInst(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+          >
+            <option value="">Todos los instrumentos</option>
+            {instrumentos.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {error && (
@@ -408,14 +545,28 @@ export default function PaginaFinanzasPagos() {
                   <td className="px-4 py-3 text-right font-black text-[#001D3D]">
                     {formatearUsd(c.saldo_pendiente_usd)}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                    {esDireccion && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCxcEditar(c);
+                          setEditSaldoUsd(String(c.saldo_pendiente_usd));
+                          setEditEstado("PENDIENTE");
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] text-[#003566] hover:bg-[#003566] hover:text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Editar
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
                         setCxcAbono(c);
                         setMontoAbono(String(c.saldo_pendiente_usd));
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-[#003566] text-white text-xs font-bold cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold cursor-pointer"
                     >
                       Registrar abono
                     </button>
@@ -426,6 +577,124 @@ export default function PaginaFinanzasPagos() {
           </table>
         )}
       </div>
+
+      {modalNuevaCxc && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-lg font-black text-[#000814]">
+              Nueva Cuenta por Cobrar (Manual)
+            </h3>
+            <form onSubmit={crearCxcManual} className="space-y-3">
+              <input
+                type="text"
+                required
+                value={nuevaClienteNombre}
+                onChange={(e) => setNuevaClienteNombre(e.target.value)}
+                placeholder="Nombre del cliente *"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={nuevaMontoUsd}
+                onChange={(e) => setNuevaMontoUsd(e.target.value)}
+                placeholder="Monto USD *"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+              <input
+                type="text"
+                value={nuevaNotaRef}
+                onChange={(e) => setNuevaNotaRef(e.target.value)}
+                placeholder="Nro. Nota o referencia (opcional)"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={nuevaObs}
+                onChange={(e) => setNuevaObs(e.target.value)}
+                placeholder="Observaciones (opcional)"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalNuevaCxc(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoCxc}
+                  className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+                >
+                  Guardar CxC
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {cxcEditar && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-lg font-black text-[#000814]">
+              Editar CxC #{cxcEditar.id} ({cxcEditar.cliente})
+            </h3>
+            <form onSubmit={guardarEdicionCxc} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Saldo Pendiente USD
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={editSaldoUsd}
+                  onChange={(e) => setEditSaldoUsd(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Estado
+                </label>
+                <select
+                  value={editEstado}
+                  onChange={(e) =>
+                    setEditEstado(e.target.value as "PENDIENTE" | "PAGADA" | "ANULADA")
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                >
+                  <option value="PENDIENTE">PENDIENTE</option>
+                  <option value="PAGADA">PAGADA</option>
+                  <option value="ANULADA">ANULADA</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCxcEditar(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoCxc}
+                  className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+                >
+                  Guardar cambios
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {cxcAbono && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">

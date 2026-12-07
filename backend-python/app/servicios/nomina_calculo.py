@@ -179,7 +179,7 @@ def obtener_tasas_comision_empleado(usuario: Any) -> tuple[Decimal, Decimal]:
     if rol in ("ENCARGADO_TIENDA", "LIDER"):
         return Decimal("5.00"), Decimal("8.00")
     if rol in ("ASESORA", "LIDER_VENTAS"):
-        return Decimal("1.00"), Decimal("8.00")
+        return Decimal("2.00"), Decimal("8.00")
     return Decimal("0.00"), Decimal("0.00")
 
 

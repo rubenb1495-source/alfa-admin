@@ -352,7 +352,7 @@ export default function PaginaComisionesYCierre() {
             Comisiones y Liquidaciones Quincenales
           </h2>
           <p className="text-sm text-slate-500">
-            Cálculo SIEMPRE sobre Precio Promo USD (Asesor: 1% Pasillo / 8% Lead
+            Cálculo SIEMPRE sobre Precio Promo USD (Asesor: 2% Pasillo / 8% Lead
             · Encargado de Tienda: 5% Pasillo / 8% Lead · Tienda: 0%).
           </p>
         </div>
@@ -699,7 +699,7 @@ export default function PaginaComisionesYCierre() {
                                 >
                                   {p.es_encargado
                                     ? "Encargado 5%/8%"
-                                    : "Asesor 1%/8%"}
+                                    : "Asesor 2%/8%"}
                                 </span>
                                 {p.modalidad === "ONLINE" && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[10px] font-semibold">

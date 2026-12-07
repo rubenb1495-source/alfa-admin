@@ -7,6 +7,7 @@ import {
   Boxes,
   CheckCircle2,
   Clock,
+  FileSpreadsheet,
   Pencil,
   Plus,
   Search,
@@ -20,8 +21,14 @@ import BarraListaPrecios from "@/components/BarraListaPrecios";
 import {
   ErrorApi,
   formatearUsd,
+  obtenerToken,
   solicitarApi,
 } from "@/servicios/api";
+
+const URL_BASE_API_INV =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
+  "http://localhost:8000";
 import type { Sucursal } from "@/tipos/dominio";
 import type {
   AjusteResumen,
@@ -83,6 +90,13 @@ export default function PaginaInventario() {
   const [seleccionadosEstado, setSeleccionadosEstado] = useState<number[]>([]);
   const [estadoLote, setEstadoLote] = useState("DISPONIBLE");
   const [cambiandoEstado, setCambiandoEstado] = useState(false);
+  const [exportandoExcel, setExportandoExcel] = useState(false);
+  const [equipoEditar, setEquipoEditar] = useState<EquipoInventario | null>(null);
+  const [editEqModelo, setEditEqModelo] = useState("");
+  const [editEqConfig, setEditEqConfig] = useState("");
+  const [editEqPromo, setEditEqPromo] = useState("");
+  const [editEqNota, setEditEqNota] = useState("");
+  const [guardandoEquipo, setGuardandoEquipo] = useState(false);
 
   const [equipos, setEquipos] = useState<EquipoInventario[]>([]);
   const [kardex, setKardex] = useState<KardexRespuesta | null>(null);
@@ -340,16 +354,50 @@ export default function PaginaInventario() {
           </p>
         </div>
 
-        {puedeSolicitarAjuste && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setModalAjuste(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+            disabled={exportandoExcel}
+            onClick={async () => {
+              setExportandoExcel(true);
+              setError(null);
+              try {
+                const token = obtenerToken();
+                const res = await fetch(`${URL_BASE_API_INV}/api/inventario/equipos/excel`, {
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+                if (!res.ok) throw new Error("No se pudo exportar Excel de inventario.");
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "Inventario_Equipos_Alfa.xlsx";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Error exportando inventario.");
+              } finally {
+                setExportandoExcel(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-xs font-bold cursor-pointer disabled:opacity-50"
           >
-            <Plus className="w-4 h-4" />
-            Solicitar ajuste
+            <FileSpreadsheet className="w-4 h-4" />
+            {exportandoExcel ? "Exportando..." : "Exportar Excel"}
           </button>
-        )}
+          {puedeSolicitarAjuste && (
+            <button
+              type="button"
+              onClick={() => setModalAjuste(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Solicitar ajuste
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Lista de precios exportable (solo LISTO, sin costos) */}
@@ -585,7 +633,23 @@ export default function PaginaInventario() {
                             </td>
                           </>
                         )}
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                          {puedeEditarInventario && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEquipoEditar(eq);
+                                setEditEqModelo(eq.modelo || "");
+                                setEditEqConfig(eq.configuracion || "");
+                                setEditEqPromo(String(eq.precio_promo_usd ?? 0));
+                                setEditEqNota("");
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] text-[#003566] hover:bg-[#003566] hover:text-white text-xs font-bold cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Editar
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void buscarTrazabilidad(eq.serial)}
@@ -601,6 +665,100 @@ export default function PaginaInventario() {
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {equipoEditar && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-black text-[#000814]">
+              Editar Equipo · {equipoEditar.serial}
+            </h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError(null);
+                setExito(null);
+                setGuardandoEquipo(true);
+                try {
+                  await solicitarApi(`/api/inventario/equipos/${equipoEditar.id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({
+                      modelo: editEqModelo.trim(),
+                      configuracion: editEqConfig.trim(),
+                      precio_promo_usd: Number(editEqPromo || 0),
+                      ...(editEqNota.trim() ? { nota: editEqNota.trim() } : {}),
+                    }),
+                  });
+                  setEquipoEditar(null);
+                  setExito(`Equipo ${equipoEditar.serial} actualizado.`);
+                  await cargarTodo();
+                } catch (err) {
+                  setError(err instanceof ErrorApi ? err.message : "No se pudo actualizar el equipo.");
+                } finally {
+                  setGuardandoEquipo(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Modelo</label>
+                <input
+                  type="text"
+                  required
+                  value={editEqModelo}
+                  onChange={(e) => setEditEqModelo(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Configuración</label>
+                <input
+                  type="text"
+                  value={editEqConfig}
+                  onChange={(e) => setEditEqConfig(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Precio Promo USD</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={editEqPromo}
+                  onChange={(e) => setEditEqPromo(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nota (opcional)</label>
+                <input
+                  type="text"
+                  value={editEqNota}
+                  onChange={(e) => setEditEqNota(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEquipoEditar(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoEquipo}
+                  className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-sm font-bold cursor-pointer"
+                >
+                  Guardar cambios
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
