@@ -563,6 +563,73 @@ async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
             print(f"[SYNC-COMISIONES-2PCT] ERROR {_exc_2pct}", flush=True)
             bd.rollback()
 
+        # Saneamiento idempotente: corregir saldo negativo en "Efectivo Tienda (Por Entregar a Admin)"
+        # causado por confirmar cierres históricos cuyo efectivo ya había entrado directo a Efectivo divisas.
+        try:
+            from decimal import Decimal as _DEf
+            from app.modelos_finanzas import (
+                InstrumentoFinanciero as _InstEf,
+                Pago as _PagoEf,
+                TipoMovimientoPago as _TmpEf,
+            )
+
+            _inst_tienda = (
+                bd.query(_InstEf)
+                .filter(_InstEf.nombre.ilike("%efectivo tienda%"))
+                .first()
+            )
+            if _inst_tienda is not None:
+                _pagos_t = (
+                    bd.query(_PagoEf)
+                    .filter(
+                        _PagoEf.instrumento_id == _inst_tienda.id,
+                        _PagoEf.anulado.is_(False),
+                        _PagoEf.estado_verificacion != "ANULADO",
+                    )
+                    .order_by(_PagoEf.id.desc())
+                    .all()
+                )
+                _saldo_t = _DEf(str(_inst_tienda.saldo_inicial or 0))
+                for _pt in _pagos_t:
+                    _v = _DEf(str(_pt.monto_moneda_origen or 0))
+                    _saldo_t = (_saldo_t - _v) if _pt.tipo_movimiento == _TmpEf.EGRESO.value else (_saldo_t + _v)
+
+                _refs_borradas: list[str] = []
+                if _saldo_t < _DEf("0.00"):
+                    _egresos_trasl = [
+                        _p
+                        for _p in _pagos_t
+                        if _p.tipo_movimiento == _TmpEf.EGRESO.value
+                        and _p.tipo_documento == "TRASLADO_CAJA_ADMIN"
+                        and (_p.referencia or "").startswith("REC-CIERRE-")
+                    ]
+                    for _eg in _egresos_trasl:
+                        if _saldo_t >= _DEf("0.00"):
+                            break
+                        _ref_eg = _eg.referencia
+                        _monto_eg = _DEf(str(_eg.monto_moneda_origen or 0))
+                        _pares = (
+                            bd.query(_PagoEf)
+                            .filter(
+                                _PagoEf.tipo_documento == "TRASLADO_CAJA_ADMIN",
+                                _PagoEf.referencia == _ref_eg,
+                            )
+                            .all()
+                        )
+                        for _pr in _pares:
+                            bd.delete(_pr)
+                        _saldo_t += _monto_eg
+                        _refs_borradas.append(_ref_eg)
+                    if _refs_borradas:
+                        bd.commit()
+                        print(
+                            f"[SYNC-FIX-EFECTIVO-TIENDA-NEG] Revertidos traslados duplicados={_refs_borradas} nuevo_saldo={_saldo_t}",
+                            flush=True,
+                        )
+        except Exception as _exc_ef:
+            print(f"[SYNC-FIX-EFECTIVO-TIENDA-NEG] ERROR {_exc_ef}", flush=True)
+            bd.rollback()
+
         # Permitir cuentas_por_cobrar.venta_id NULL en PostgreSQL para CxC manuales
         if motor.dialect.name == "postgresql":
             try:

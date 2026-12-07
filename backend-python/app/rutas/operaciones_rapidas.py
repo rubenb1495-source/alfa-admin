@@ -1707,3 +1707,238 @@ def editar_articulo_catalogo(
         tasa_bcv_hoy=tasa_bcv_hoy,
         incluir_costo=puede_ver_costos(usuario_actual.rol),
     )
+
+
+# ==============================================================================
+# 10. LIBRO DETALLADO DE BANCOS Y CAJAS (ENTRADAS Y SALIDAS CON BUSCADOR)
+# ==============================================================================
+
+
+@enrutador.get("/finanzas/tesoreria/libro-movimientos")
+def libro_movimientos_bancos_y_cajas(
+    instrumento_id: int | None = Query(default=None),
+    tipo_movimiento: str | None = Query(default=None),
+    tipo_documento: str | None = Query(default=None),
+    fecha_desde: date | None = Query(default=None),
+    fecha_hasta: date | None = Query(default=None),
+    busqueda: str | None = Query(default=None),
+    limite: int = Query(default=500, ge=1, le=2000),
+    _usuario: Usuario = Depends(requerir_roles(*ROLES_ADMINISTRATIVOS)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """
+    Devuelve TODOS los movimientos (entradas y salidas) de bancos y cajas con todos sus detalles
+    (cliente/proveedor, nro. venta, referencia, tasas, montos origen/USD, conciliación, nota)
+    más los saldos actuales de cada banco/caja y los totales del filtro activo.
+    """
+    from app.servicios.instrumentos import es_instrumento_liquido
+
+    hoy = obtener_fecha_hoy()
+    bcv_hoy, usdt_hoy = _obtener_tasa_bcv_fecha(bd, hoy)
+    tasa_conv = usdt_hoy if usdt_hoy > 0 else bcv_hoy
+
+    instrumentos = (
+        bd.query(InstrumentoFinanciero)
+        .filter(InstrumentoFinanciero.activo.is_(True))
+        .order_by(InstrumentoFinanciero.nombre.asc())
+        .all()
+    )
+    insts_liquidos = [i for i in instrumentos if es_instrumento_liquido(i)]
+
+    # Mapa de facturas/gastos por ID para enriquecer proveedor / categoría cuando origen_tipo == FACTURA_GASTO
+    gastos_por_id: dict[int, FacturaGastoFiscal] = {
+        g.id: g for g in bd.query(FacturaGastoFiscal).all()
+    }
+
+    pagos_todos = (
+        bd.query(Pago)
+        .options(
+            joinedload(Pago.instrumento),
+            joinedload(Pago.venta).joinedload(Venta.cliente),
+            joinedload(Pago.venta).joinedload(Venta.asesor),
+            joinedload(Pago.venta).joinedload(Venta.sucursal),
+            joinedload(Pago.verificado_por),
+        )
+        .filter(
+            Pago.anulado.is_(False),
+            Pago.estado_verificacion != "ANULADO",
+        )
+        .order_by(Pago.fecha.desc(), Pago.id.desc())
+        .all()
+    )
+
+    # 1) Saldos reales por instrumento (calculados sobre TODOS los pagos no anulados + saldo_inicial)
+    saldos_orig_map: dict[int, Decimal] = {
+        i.id: Decimal(str(getattr(i, "saldo_inicial", 0) or 0)) for i in insts_liquidos
+    }
+    conteo_inst_map: dict[int, int] = {i.id: 0 for i in insts_liquidos}
+    for p in pagos_todos:
+        if p.instrumento_id not in saldos_orig_map:
+            continue
+        signo = (
+            Decimal("1")
+            if p.tipo_movimiento == TipoMovimientoPago.INGRESO.value
+            else Decimal("-1")
+        )
+        saldos_orig_map[p.instrumento_id] += signo * Decimal(str(p.monto_moneda_origen or 0))
+        conteo_inst_map[p.instrumento_id] += 1
+
+    saldos_cuentas: list[dict[str, Any]] = []
+    for inst in insts_liquidos:
+        s_orig = _r2(saldos_orig_map.get(inst.id, Decimal("0.00")))
+        s_usd = (
+            _r2(s_orig / tasa_conv)
+            if inst.moneda == MonedaInstrumento.BS.value and tasa_conv > 0
+            else s_orig
+        )
+        saldos_cuentas.append(
+            {
+                "id": inst.id,
+                "nombre": inst.nombre,
+                "moneda": inst.moneda,
+                "tipo_instrumento": inst.tipo_instrumento or "",
+                "sucursal_id": inst.sucursal_id,
+                "saldo_moneda_origen": float(s_orig),
+                "saldo_usd": float(s_usd),
+                "cantidad_movimientos": conteo_inst_map.get(inst.id, 0),
+            }
+        )
+
+    # 2) Enriquecer y filtrar movimientos
+    tipo_mov_norm = (tipo_movimiento or "").strip().upper()
+    tipo_doc_norm = (tipo_documento or "").strip().upper()
+    q_norm = (busqueda or "").strip().lower()
+    q_num = q_norm.replace("$", "").replace("bs", "").replace(" ", "").replace(",", ".")
+
+    inst_liquidos_ids = {i.id for i in insts_liquidos}
+    movimientos_out: list[dict[str, Any]] = []
+    cant_ent = 0
+    cant_sal = 0
+    total_ent_usd = Decimal("0.00")
+    total_sal_usd = Decimal("0.00")
+    total_ent_bs = Decimal("0.00")
+    total_sal_bs = Decimal("0.00")
+
+    for p in pagos_todos:
+        if p.instrumento_id not in inst_liquidos_ids:
+            continue
+        if instrumento_id is not None and p.instrumento_id != instrumento_id:
+            continue
+        if tipo_mov_norm and (p.tipo_movimiento or "").upper() != tipo_mov_norm:
+            continue
+        if tipo_doc_norm and (p.tipo_documento or "").upper() != tipo_doc_norm:
+            continue
+        if fecha_desde is not None and p.fecha < fecha_desde:
+            continue
+        if fecha_hasta is not None and p.fecha > fecha_hasta:
+            continue
+
+        inst_nom = p.instrumento.nombre if p.instrumento else f"Cuenta #{p.instrumento_id}"
+        venta_num = p.venta.numero_venta if p.venta else None
+        cliente_nom = p.venta.cliente.nombre if (p.venta and p.venta.cliente) else ""
+        asesor_nom = p.venta.asesor.nombre if (p.venta and p.venta.asesor) else ""
+        suc_nom = p.venta.sucursal.nombre if (p.venta and p.venta.sucursal) else ""
+        gasto = (
+            gastos_por_id.get(p.origen_id)
+            if p.origen_tipo == "FACTURA_GASTO" and p.origen_id is not None
+            else None
+        )
+        tercero_nom = cliente_nom or (gasto.razon_social if gasto and gasto.razon_social else "")
+        categoria_gasto = (gasto.categoria if gasto and gasto.categoria else (p.categoria or ""))
+        verif_nom = p.verificado_por.nombre if p.verificado_por else ""
+
+        monto_orig = _r2(p.monto_moneda_origen)
+        usd_nom = _r2(p.usd_nominal)
+        usd_real = _r2(p.usd_real if p.usd_real and p.usd_real > 0 else p.usd_nominal)
+        es_ingreso = p.tipo_movimiento == TipoMovimientoPago.INGRESO.value
+        signo = Decimal("1") if es_ingreso else Decimal("-1")
+
+        fecha_iso = p.fecha.isoformat()
+        fecha_latam = p.fecha.strftime("%d/%m/%Y")
+
+        if q_norm:
+            haystack = " ".join(
+                [
+                    str(p.id),
+                    fecha_iso,
+                    fecha_latam,
+                    inst_nom,
+                    p.moneda or "",
+                    p.tipo_movimiento or "",
+                    "entrada ingreso" if es_ingreso else "salida egreso",
+                    p.tipo_documento or "",
+                    venta_num or "",
+                    tercero_nom,
+                    asesor_nom,
+                    suc_nom,
+                    categoria_gasto,
+                    verif_nom,
+                    p.referencia or "",
+                    p.nota or "",
+                    f"{float(monto_orig):.2f}",
+                    f"{float(usd_real):.2f}",
+                    f"{float(monto_orig):.2f}".replace(".", ","),
+                    f"{float(usd_real):.2f}".replace(".", ","),
+                ]
+            ).lower()
+            if q_norm not in haystack and (not q_num or q_num not in haystack):
+                continue
+
+        if es_ingreso:
+            cant_ent += 1
+            total_ent_usd += usd_real
+            if p.moneda == MonedaInstrumento.BS.value:
+                total_ent_bs += monto_orig
+        else:
+            cant_sal += 1
+            total_sal_usd += usd_real
+            if p.moneda == MonedaInstrumento.BS.value:
+                total_sal_bs += monto_orig
+
+        if len(movimientos_out) < limite:
+            movimientos_out.append(
+                {
+                    "id": p.id,
+                    "fecha": fecha_iso,
+                    "tipo_movimiento": p.tipo_movimiento,
+                    "tipo_documento": p.tipo_documento,
+                    "instrumento_id": p.instrumento_id,
+                    "instrumento": inst_nom,
+                    "moneda": p.moneda,
+                    "monto_moneda_origen": float(monto_orig),
+                    "monto_firmado": float(_r2(signo * monto_orig)),
+                    "usd_nominal": float(usd_nom),
+                    "usd_real": float(usd_real),
+                    "usd_firmado": float(_r2(signo * usd_real)),
+                    "tasa_bcv_dia": float(_r2(p.tasa_bcv_dia)),
+                    "tasa_usdt_dia": float(_r2(p.tasa_usdt_dia)),
+                    "referencia": p.referencia or "",
+                    "nota": p.nota or "",
+                    "tercero_nombre": tercero_nom,
+                    "venta_id": p.venta_id,
+                    "numero_venta": venta_num,
+                    "asesor": asesor_nom,
+                    "sucursal": suc_nom,
+                    "categoria_gasto": categoria_gasto,
+                    "estado_verificacion": p.estado_verificacion,
+                    "conciliado": bool(p.conciliado),
+                    "verificado_por": verif_nom,
+                }
+            )
+
+    return {
+        "saldos_cuentas": saldos_cuentas,
+        "movimientos": movimientos_out,
+        "resumen": {
+            "total_registros": cant_ent + cant_sal,
+            "mostrados": len(movimientos_out),
+            "cantidad_entradas": cant_ent,
+            "cantidad_salidas": cant_sal,
+            "total_entradas_usd": float(_r2(total_ent_usd)),
+            "total_salidas_usd": float(_r2(total_sal_usd)),
+            "neto_usd": float(_r2(total_ent_usd - total_sal_usd)),
+            "total_entradas_bs": float(_r2(total_ent_bs)),
+            "total_salidas_bs": float(_r2(total_sal_bs)),
+            "neto_bs": float(_r2(total_ent_bs - total_sal_bs)),
+        },
+    }

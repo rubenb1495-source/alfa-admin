@@ -150,7 +150,8 @@ def _descripcion_item_venta(det: VentaDetalle) -> tuple[str, str, str]:
         return nombre, eq.serial or "", "EQUIPO"
     if det.articulo is not None:
         art = det.articulo
-        nombre = f"{art.nombre} ({art.sku})" if art.sku else art.nombre
+        desc_art = (getattr(art, "descripcion", None) or getattr(art, "nombre", None) or art.sku or "Artículo").strip()
+        nombre = f"{desc_art} ({art.sku})" if art.sku else desc_art
         return nombre, art.sku or "", (art.tipo or "ACCESORIO")
     return (det.descripcion_servicio or "Servicio / Producto").strip(), "", "SERVICIO"
 

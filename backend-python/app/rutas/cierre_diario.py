@@ -1276,8 +1276,37 @@ def recibir_caja_cierre_en_administracion(
     ref = f"REC-CIERRE-{cierre.id}"
     suc_nombre = cierre.sucursal.nombre if cierre.sucursal else "Consolidado"
 
+    # Calcular saldo disponible real en la caja origen para evitar saldos negativos
+    # o traslados duplicados cuando el efectivo ya entró directamente a Efectivo divisas.
+    monto_traslado = Decimal("0.00")
     if (
         monto > Decimal("0.00")
+        and inst_origen is not None
+        and inst_destino is not None
+        and inst_origen.id != inst_destino.id
+    ):
+        pagos_orig = (
+            bd.query(Pago)
+            .filter(
+                Pago.instrumento_id == inst_origen.id,
+                Pago.anulado.is_(False),
+                Pago.estado_verificacion != "ANULADO",
+            )
+            .all()
+        )
+        saldo_orig = Decimal(str(getattr(inst_origen, "saldo_inicial", 0) or 0))
+        for p_o in pagos_orig:
+            val_o = Decimal(str(p_o.monto_moneda_origen or 0))
+            if p_o.tipo_movimiento == TipoMovimientoPago.EGRESO.value:
+                saldo_orig -= val_o
+            else:
+                saldo_orig += val_o
+        saldo_orig = saldo_orig.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if saldo_orig > Decimal("0.00"):
+            monto_traslado = min(monto, saldo_orig).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    if (
+        monto_traslado > Decimal("0.00")
         and inst_origen is not None
         and inst_destino is not None
         and inst_origen.id != inst_destino.id
@@ -1288,13 +1317,13 @@ def recibir_caja_cierre_en_administracion(
                 fecha=hoy,
                 tipo_movimiento=TipoMovimientoPago.EGRESO.value,
                 tipo_documento="TRASLADO_CAJA_ADMIN",
-                monto_moneda_origen=monto,
+                monto_moneda_origen=monto_traslado,
                 moneda=MonedaInstrumento.USD.value,
                 tasa_bcv_dia=tasa_bcv,
                 tasa_usdt_dia=tasa_usdt,
-                usd_nominal=monto,
-                usd_real=monto,
-                cubre_promo_usd=monto,
+                usd_nominal=monto_traslado,
+                usd_real=monto_traslado,
+                cubre_promo_usd=monto_traslado,
                 referencia=ref,
                 estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
                 verificado_por_id=usuario_actual.id,
@@ -1311,13 +1340,13 @@ def recibir_caja_cierre_en_administracion(
                 fecha=hoy,
                 tipo_movimiento=TipoMovimientoPago.INGRESO.value,
                 tipo_documento="TRASLADO_CAJA_ADMIN",
-                monto_moneda_origen=monto,
+                monto_moneda_origen=monto_traslado,
                 moneda=MonedaInstrumento.USD.value,
                 tasa_bcv_dia=tasa_bcv,
                 tasa_usdt_dia=tasa_usdt,
-                usd_nominal=monto,
-                usd_real=monto,
-                cubre_promo_usd=monto,
+                usd_nominal=monto_traslado,
+                usd_real=monto_traslado,
+                cubre_promo_usd=monto_traslado,
                 referencia=ref,
                 estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
                 verificado_por_id=usuario_actual.id,

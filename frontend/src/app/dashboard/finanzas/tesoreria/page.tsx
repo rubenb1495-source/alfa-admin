@@ -3,15 +3,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
   Ban,
+  BookOpen,
   CheckCircle2,
+  Eye,
   FileSpreadsheet,
+  Landmark,
   Loader2,
   Plus,
+  RotateCcw,
+  Search,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
 import { cleanPayload } from "@/lib/apiErrors";
@@ -82,15 +91,110 @@ interface RespuestaTesoreria {
   movimientos: MovimientoTesoreria[];
 }
 
+interface SaldoCuentaLibro {
+  id: number;
+  nombre: string;
+  moneda: string;
+  tipo_instrumento: string;
+  sucursal_id: number | null;
+  saldo_moneda_origen: number;
+  saldo_usd: number;
+  cantidad_movimientos: number;
+}
+
+interface MovimientoLibro {
+  id: number;
+  fecha: string;
+  tipo_movimiento: "INGRESO" | "EGRESO";
+  tipo_documento: string;
+  instrumento_id: number;
+  instrumento: string;
+  moneda: string;
+  monto_moneda_origen: number;
+  monto_firmado: number;
+  usd_nominal: number;
+  usd_real: number;
+  usd_firmado: number;
+  tasa_bcv_dia: number;
+  tasa_usdt_dia: number;
+  referencia: string;
+  nota: string;
+  tercero_nombre: string;
+  venta_id: number | null;
+  numero_venta: string | null;
+  asesor: string;
+  sucursal: string;
+  categoria_gasto: string;
+  estado_verificacion: string;
+  conciliado: boolean;
+  verificado_por: string;
+}
+
+interface ResumenLibro {
+  total_registros: number;
+  mostrados: number;
+  cantidad_entradas: number;
+  cantidad_salidas: number;
+  total_entradas_usd: number;
+  total_salidas_usd: number;
+  neto_usd: number;
+  total_entradas_bs: number;
+  total_salidas_bs: number;
+  neto_bs: number;
+}
+
+interface RespuestaLibroMovimientos {
+  saldos_cuentas: SaldoCuentaLibro[];
+  movimientos: MovimientoLibro[];
+  resumen: ResumenLibro;
+}
+
+type PestanaTesoreria = "libro" | "cambios";
+
+function formatearMontoConMoneda(monto: number, moneda: string): string {
+  const abs = Math.abs(monto);
+  if (moneda === "BS") return formatearBs(abs);
+  if (moneda === "USD") return formatearUsd(abs);
+  return `${formatearUsd(abs)} ${moneda}`;
+}
+
+function formatearSaldoConMoneda(monto: number, moneda: string): string {
+  if (moneda === "BS") return formatearBs(monto);
+  if (moneda === "USD") return formatearUsd(monto);
+  return `${formatearUsd(monto)} ${moneda}`;
+}
+
 export default function PaginaTesoreria() {
   const { usuario, tasaHoy } = usarSesion();
   const esAdmin = usuario ? esRolAdministrativo(usuario.rol) : false;
+  const esDireccion = (usuario?.rol || "").toUpperCase() === "DIRECCION";
+
+  // Pestaña activa (Libro Detallado por defecto)
+  const [pestana, setPestana] = useState<PestanaTesoreria>("libro");
 
   const [instrumentos, setInstrumentos] = useState<InstrumentoSaldo[]>([]);
   const [datos, setDatos] = useState<RespuestaTesoreria | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
+
+  // Estado del Libro Detallado de Bancos y Cajas
+  const [libro, setLibro] = useState<RespuestaLibroMovimientos | null>(null);
+  const [cargandoLibro, setCargandoLibro] = useState(true);
+  const [filtroInstrumentoId, setFiltroInstrumentoId] = useState("");
+  const [filtroTipoMovimiento, setFiltroTipoMovimiento] = useState<"" | "INGRESO" | "EGRESO">("");
+  const [filtroFechaDesde, setFiltroFechaDesde] = useState("");
+  const [filtroFechaHasta, setFiltroFechaHasta] = useState("");
+  const [filtroBusqueda, setFiltroBusqueda] = useState("");
+  const [filtroBusquedaAplicada, setFiltroBusquedaAplicada] = useState("");
+  const [detalleMovimiento, setDetalleMovimiento] = useState<MovimientoLibro | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFiltroBusquedaAplicada(filtroBusqueda.trim());
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [filtroBusqueda]);
 
   // Filtros historial
   const [filtroTipo, setFiltroTipo] = useState("");
@@ -174,11 +278,99 @@ export default function PaginaTesoreria() {
     }
   }, [filtroTipo, filtroCuenta, filtroInicio, filtroFin]);
 
+  const cargarLibro = useCallback(async () => {
+    setCargandoLibro(true);
+    try {
+      const params = new URLSearchParams();
+      params.set("limite", "500");
+      if (filtroInstrumentoId) params.set("instrumento_id", filtroInstrumentoId);
+      if (filtroTipoMovimiento) params.set("tipo_movimiento", filtroTipoMovimiento);
+      if (filtroFechaDesde) params.set("fecha_desde", filtroFechaDesde);
+      if (filtroFechaHasta) params.set("fecha_hasta", filtroFechaHasta);
+      if (filtroBusquedaAplicada) params.set("busqueda", filtroBusquedaAplicada);
+
+      const resp = await solicitarApi<RespuestaLibroMovimientos>(
+        `/api/finanzas/tesoreria/libro-movimientos?${params.toString()}`
+      );
+      setLibro(resp);
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo cargar el libro detallado de bancos y cajas."
+      );
+    } finally {
+      setCargandoLibro(false);
+    }
+  }, [
+    filtroInstrumentoId,
+    filtroTipoMovimiento,
+    filtroFechaDesde,
+    filtroFechaHasta,
+    filtroBusquedaAplicada,
+  ]);
+
+  const recargarTodo = useCallback(async () => {
+    await Promise.all([cargarTodo(), cargarLibro()]);
+  }, [cargarTodo, cargarLibro]);
+
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
 
-  usarAutoRefresco(cargarTodo);
+  useEffect(() => {
+    void cargarLibro();
+  }, [cargarLibro]);
+
+  usarAutoRefresco(recargarTodo);
+
+  const hayFiltrosLibro = Boolean(
+    filtroInstrumentoId ||
+      filtroTipoMovimiento ||
+      filtroFechaDesde ||
+      filtroFechaHasta ||
+      filtroBusqueda.trim()
+  );
+
+  const limpiarFiltrosLibro = () => {
+    setFiltroInstrumentoId("");
+    setFiltroTipoMovimiento("");
+    setFiltroFechaDesde("");
+    setFiltroFechaHasta("");
+    setFiltroBusqueda("");
+    setFiltroBusquedaAplicada("");
+  };
+
+  const anularMovimientoLibro = async (m: {
+    id: number;
+    instrumento?: string | null;
+    monto_moneda_origen: number;
+    moneda: string;
+  }) => {
+    const ok = window.confirm(
+      `¿Seguro que deseas anular el movimiento #${m.id} (${m.instrumento || "Cuenta"} · ${m.monto_moneda_origen} ${m.moneda})? Esta acción revertirá su impacto en el saldo.`
+    );
+    if (!ok) return;
+    setError(null);
+    setExito(null);
+    try {
+      const res = await solicitarApi<{ mensaje?: string }>(
+        `/api/finanzas/tesoreria/movimientos/${m.id}`,
+        { method: "DELETE" }
+      );
+      if (detalleMovimiento?.id === m.id) {
+        setDetalleMovimiento(null);
+      }
+      setExito(res.mensaje || `Movimiento #${m.id} anulado correctamente.`);
+      await recargarTodo();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo anular el movimiento."
+      );
+    }
+  };
 
   const cuentaOrigen = useMemo(
     () => instrumentos.find((i) => String(i.id) === cuentaOrigenId) || null,
@@ -307,7 +499,7 @@ export default function PaginaTesoreria() {
       setConcepto("");
       setReferencia("");
       setObservaciones("");
-      await cargarTodo();
+      await recargarTodo();
     } catch (err) {
       setError(
         err instanceof ErrorApi
@@ -332,7 +524,7 @@ export default function PaginaTesoreria() {
         body: JSON.stringify({ motivo: motivo.trim() }),
       });
       setExito(`Movimiento ${mov.codigo} anulado y saldos revertidos.`);
-      await cargarTodo();
+      await recargarTodo();
     } catch (err) {
       setError(
         err instanceof ErrorApi ? err.message : "No se pudo anular el movimiento."
@@ -340,16 +532,32 @@ export default function PaginaTesoreria() {
     }
   };
 
+  const saldosCuentas = libro?.saldos_cuentas ?? [];
+  const movimientosLibro = libro?.movimientos ?? [];
+  const resumenLibro = libro?.resumen ?? {
+    total_registros: 0,
+    mostrados: 0,
+    cantidad_entradas: 0,
+    cantidad_salidas: 0,
+    total_entradas_usd: 0,
+    total_salidas_usd: 0,
+    neto_usd: 0,
+    total_entradas_bs: 0,
+    total_salidas_bs: 0,
+    neto_bs: 0,
+  };
+  const cuentaActiva = saldosCuentas.find((c) => String(c.id) === filtroInstrumentoId);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-[#001D3D]">
-            <Wallet className="h-6 w-6 text-[#003566]" />
-            Tesorería, Cambios y Diferencial Cambiario
+            <Landmark className="h-6 w-6 text-[#003566]" />
+            Tesorería · Bancos, Cajas y Divisas
           </h1>
           <p className="text-sm text-slate-600">
-            Traslados entre cuentas, cambios de divisas con cálculo en vivo de ganancia/pérdida y movimientos administrativos.
+            Consulta cada entrada y salida de bancos y cajas, o registra traslados y cambios de divisas con diferencial automático.
           </p>
         </div>
         {esAdmin && (
@@ -365,57 +573,65 @@ export default function PaginaTesoreria() {
             </button>
             <button
               type="button"
-              onClick={() => setMostrarForm((v) => !v)}
+              onClick={() => {
+                setPestana("cambios");
+                setMostrarForm(true);
+              }}
               className="inline-flex items-center gap-2 rounded-xl bg-[#003566] px-4 py-2 text-xs font-bold text-white hover:bg-[#001D3D] cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              {mostrarForm ? "Ocultar Formulario" : "+ Ingreso / Egreso / Cambio"}
+              + Ingreso / Egreso / Cambio
             </button>
           </div>
         )}
       </div>
 
-      {/* KPIs de Diferencial Cambiario */}
-      {datos && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
-              <span>Total Ganancia Cambiaria</span>
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <p className="mt-1.5 text-2xl font-black text-emerald-700 cifra-tabular">
-              +{formatearUsd(datos.resumen.total_ganancia_usd)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-red-800">
-              <span>Total Pérdida Cambiaria</span>
-              <TrendingDown className="h-4 w-4" />
-            </div>
-            <p className="mt-1.5 text-2xl font-black text-red-700 cifra-tabular">
-              -{formatearUsd(datos.resumen.total_perdida_usd)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-              <span>Resultado Neto Cambiario</span>
-              <ArrowLeftRight className="h-4 w-4 text-[#003566]" />
-            </div>
-            <p
-              className={`mt-1.5 text-2xl font-black cifra-tabular ${
-                datos.resumen.resultado_neto_usd > 0
-                  ? "text-emerald-700"
-                  : datos.resumen.resultado_neto_usd < 0
-                    ? "text-red-700"
-                    : "text-[#001D3D]"
-              }`}
-            >
-              {datos.resumen.resultado_neto_usd >= 0 ? "+" : ""}
-              {formatearUsd(datos.resumen.resultado_neto_usd)}
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Pestañas superiores en pastilla */}
+      <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#EDF3FA] border border-[#003566]/15">
+        <button
+          type="button"
+          onClick={() => setPestana("libro")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            pestana === "libro"
+              ? "bg-[#001D3D] text-white shadow-sm"
+              : "text-slate-600 hover:text-[#001D3D] hover:bg-white/80"
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          Libro Detallado de Bancos y Cajas
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+              pestana === "libro"
+                ? "bg-[#003566] text-white border border-white/25"
+                : "bg-white text-[#003566]"
+            }`}
+          >
+            {resumenLibro.total_registros}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPestana("cambios")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            pestana === "cambios"
+              ? "bg-[#001D3D] text-white shadow-sm"
+              : "text-slate-600 hover:text-[#001D3D] hover:bg-white/80"
+          }`}
+        >
+          <ArrowLeftRight className="w-4 h-4" />
+          Cambios de Divisa y Traslados
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+              pestana === "cambios"
+                ? "bg-[#003566] text-white border border-white/25"
+                : "bg-white text-[#003566]"
+            }`}
+          >
+            {datos?.movimientos.length ?? 0}
+          </span>
+        </button>
+      </div>
 
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -424,11 +640,577 @@ export default function PaginaTesoreria() {
         </div>
       )}
       {exito && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{exito}</span>
         </div>
       )}
+
+      {/* ==================== PESTAÑA 1: LIBRO DETALLADO DE BANCOS Y CAJAS ==================== */}
+      {pestana === "libro" && (
+        <div className="space-y-5">
+          {/* Tarjetas clickeables de Bancos y Cajas */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-[#003566]" />
+                <h3 className="text-sm font-black uppercase tracking-wide text-[#001D3D]">
+                  Bancos y Cajas ({saldosCuentas.length})
+                </h3>
+                {cuentaActiva && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EDF3FA] text-[#003566] text-xs font-bold border border-[#003566]/20">
+                    Filtrado: {cuentaActiva.nombre}
+                  </span>
+                )}
+              </div>
+              {filtroInstrumentoId && (
+                <button
+                  type="button"
+                  onClick={() => setFiltroInstrumentoId("")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-[#EDF3FA] text-xs font-bold text-[#001D3D] cursor-pointer transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Ver todas las cuentas
+                </button>
+              )}
+            </div>
+
+            {cargandoLibro && saldosCuentas.length === 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
+                ))}
+              </div>
+            ) : saldosCuentas.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 text-sm text-slate-500 text-center">
+                No hay cuentas bancarias o cajas disponibles.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {saldosCuentas.map((cuenta) => {
+                  const activa = String(cuenta.id) === filtroInstrumentoId;
+                  return (
+                    <button
+                      key={cuenta.id}
+                      type="button"
+                      onClick={() =>
+                        setFiltroInstrumentoId(activa ? "" : String(cuenta.id))
+                      }
+                      className={`text-left rounded-2xl p-4 transition-all cursor-pointer border-2 ${
+                        activa
+                          ? "bg-[#EDF3FA] border-[#003566] shadow-[0_6px_20px_rgba(0,53,102,0.12)]"
+                          : "bg-white border-slate-200 hover:border-[#003566]/50 hover:shadow-sm"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-black text-[#001D3D] truncate">
+                            {cuenta.nombre}
+                          </p>
+                          <p className="text-[11px] font-medium text-slate-500 truncate">
+                            {cuenta.tipo_instrumento}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            activa
+                              ? "bg-[#003566] text-white"
+                              : "bg-slate-100 text-slate-700 border border-slate-200"
+                          }`}
+                        >
+                          {cuenta.moneda}
+                        </span>
+                      </div>
+
+                      <p
+                        className={`text-lg font-black cifra-tabular leading-tight ${
+                          cuenta.saldo_moneda_origen < 0
+                            ? "text-red-600"
+                            : "text-[#001D3D]"
+                        }`}
+                      >
+                        {formatearSaldoConMoneda(
+                          cuenta.saldo_moneda_origen,
+                          cuenta.moneda
+                        )}
+                      </p>
+
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 cifra-tabular">
+                        <span>
+                          {cuenta.moneda === "BS"
+                            ? `≈ ${formatearUsd(cuenta.saldo_usd)}`
+                            : `Equiv. ${formatearUsd(cuenta.saldo_usd)}`}
+                        </span>
+                        <span className="font-semibold text-slate-600">
+                          {cuenta.cantidad_movimientos}{" "}
+                          {cuenta.cantidad_movimientos === 1 ? "mov." : "movs."}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Barra de búsqueda y filtros en 1 bloque limpio */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="flex flex-col lg:flex-row gap-3">
+              {/* Buscador amplio */}
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={filtroBusqueda}
+                  onChange={(e) => setFiltroBusqueda(e.target.value)}
+                  placeholder="Buscar por referencia, nombre (cliente/proveedor), monto, fecha (2026-12-05 o 05/12/2026), nota o venta..."
+                  className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#003566] focus:outline-none text-sm text-[#001D3D] placeholder:text-slate-400 transition-colors"
+                />
+                {filtroBusqueda && (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroBusqueda("")}
+                    aria-label="Borrar búsqueda"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-slate-200/70 text-slate-500 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Selector de Banco / Caja */}
+              <div className="w-full lg:w-64">
+                <select
+                  value={filtroInstrumentoId}
+                  onChange={(e) => setFiltroInstrumentoId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#001D3D] focus:border-[#003566] focus:outline-none"
+                >
+                  <option value="">Todas las cuentas</option>
+                  {saldosCuentas.map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.nombre} ({c.moneda})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100">
+              {/* Botones pill Todos / Entradas / Salidas */}
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoMovimiento("")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    filtroTipoMovimiento === ""
+                      ? "bg-[#001D3D] text-white"
+                      : "text-slate-600 hover:text-[#001D3D]"
+                  }`}
+                >
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoMovimiento("INGRESO")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    filtroTipoMovimiento === "INGRESO"
+                      ? "bg-emerald-600 text-white"
+                      : "text-emerald-700 hover:bg-emerald-50"
+                  }`}
+                >
+                  ↑ Entradas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltroTipoMovimiento("EGRESO")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    filtroTipoMovimiento === "EGRESO"
+                      ? "bg-red-600 text-white"
+                      : "text-red-700 hover:bg-red-50"
+                  }`}
+                >
+                  ↓ Salidas
+                </button>
+              </div>
+
+              {/* Fechas + Limpiar */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold uppercase text-slate-500">
+                    Desde
+                  </label>
+                  <input
+                    type="date"
+                    value={filtroFechaDesde}
+                    onChange={(e) => setFiltroFechaDesde(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-[#001D3D] focus:border-[#003566] focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold uppercase text-slate-500">
+                    Hasta
+                  </label>
+                  <input
+                    type="date"
+                    value={filtroFechaHasta}
+                    onChange={(e) => setFiltroFechaHasta(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-[#001D3D] focus:border-[#003566] focus:outline-none"
+                  />
+                </div>
+                {hayFiltrosLibro && (
+                  <button
+                    type="button"
+                    onClick={limpiarFiltrosLibro}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EDF3FA] hover:bg-[#dce8f6] text-[#003566] text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Limpiar
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 3 KPIs en vivo del filtro */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Entradas */}
+            <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wide text-emerald-700">
+                  Entradas (Ingresos)
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold cifra-tabular">
+                  <ArrowUpRight className="w-3 h-3" />
+                  {resumenLibro.cantidad_entradas} movs.
+                </span>
+              </div>
+              <p className="text-2xl font-black text-emerald-700 cifra-tabular">
+                +{formatearUsd(resumenLibro.total_entradas_usd)}
+              </p>
+              {resumenLibro.total_entradas_bs > 0 && (
+                <p className="text-xs font-semibold text-emerald-700/80 mt-1 cifra-tabular">
+                  En Bs: +{formatearBs(resumenLibro.total_entradas_bs)}
+                </p>
+              )}
+            </div>
+
+            {/* Salidas */}
+            <div className="bg-white border border-red-200 rounded-2xl p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wide text-red-700">
+                  Salidas (Egresos)
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[11px] font-bold cifra-tabular">
+                  <ArrowDownLeft className="w-3 h-3" />
+                  {resumenLibro.cantidad_salidas} movs.
+                </span>
+              </div>
+              <p className="text-2xl font-black text-red-700 cifra-tabular">
+                -{formatearUsd(resumenLibro.total_salidas_usd)}
+              </p>
+              {resumenLibro.total_salidas_bs > 0 && (
+                <p className="text-xs font-semibold text-red-700/80 mt-1 cifra-tabular">
+                  En Bs: -{formatearBs(resumenLibro.total_salidas_bs)}
+                </p>
+              )}
+            </div>
+
+            {/* Flujo Neto */}
+            <div
+              className={`rounded-2xl p-4 shadow-xs border ${
+                resumenLibro.neto_usd > 0
+                  ? "bg-emerald-950 text-white border-emerald-900"
+                  : resumenLibro.neto_usd < 0
+                    ? "bg-red-950 text-white border-red-900"
+                    : "bg-[#001D3D] text-white border-[#003566]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wide text-white/75">
+                  Flujo Neto del Filtro
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[11px] font-bold cifra-tabular">
+                  {resumenLibro.mostrados} / {resumenLibro.total_registros}
+                </span>
+              </div>
+              <p
+                className={`text-2xl font-black cifra-tabular ${
+                  resumenLibro.neto_usd > 0
+                    ? "text-emerald-300"
+                    : resumenLibro.neto_usd < 0
+                      ? "text-red-300"
+                      : "text-white"
+                }`}
+              >
+                {resumenLibro.neto_usd > 0 ? "+" : ""}
+                {formatearUsd(resumenLibro.neto_usd)}
+              </p>
+              {(resumenLibro.total_entradas_bs > 0 || resumenLibro.total_salidas_bs > 0) && (
+                <p className="text-xs font-semibold text-white/75 mt-1 cifra-tabular">
+                  Neto Bs: {resumenLibro.neto_bs > 0 ? "+" : ""}
+                  {formatearBs(resumenLibro.neto_bs)}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Tabla completa de Entradas y Salidas */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-black text-[#001D3D]">
+                  Libro de Entradas y Salidas ({resumenLibro.mostrados}
+                  {resumenLibro.total_registros > resumenLibro.mostrados
+                    ? ` de ${resumenLibro.total_registros}`
+                    : ""}
+                  )
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Movimientos cronológicos de todas las cuentas bancarias y cajas con trazabilidad completa.
+                </p>
+              </div>
+            </div>
+
+            {cargandoLibro ? (
+              <div className="space-y-2">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="h-12 rounded-xl bg-slate-100 animate-pulse" />
+                ))}
+              </div>
+            ) : movimientosLibro.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-600">
+                  No se encontraron movimientos con los filtros actuales.
+                </p>
+                {hayFiltrosLibro && (
+                  <button
+                    type="button"
+                    onClick={limpiarFiltrosLibro}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Limpiar filtros
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 border-y border-slate-200 uppercase text-[10px] font-bold text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5 whitespace-nowrap">Fecha / ID</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">Banco / Caja</th>
+                      <th className="px-3 py-2.5 whitespace-nowrap">Tipo / Documento</th>
+                      <th className="px-3 py-2.5">Nombre / Referencia / Detalle</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Monto Origen</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Equiv. USD</th>
+                      <th className="px-3 py-2.5 text-center whitespace-nowrap">Estado</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 cifra-tabular">
+                    {movimientosLibro.map((m) => {
+                      const esEntrada = m.tipo_movimiento === "INGRESO";
+                      const puedeAnular =
+                        esDireccion && !m.venta_id && m.tipo_documento !== "VENTA";
+                      return (
+                        <tr
+                          key={m.id}
+                          className="hover:bg-[#EDF3FA]/40 transition-colors"
+                        >
+                          {/* Fecha / ID */}
+                          <td className="px-3 py-2.5 whitespace-nowrap align-top">
+                            <p className="font-bold text-[#001D3D]">{m.fecha}</p>
+                            <p className="font-mono text-[11px] text-slate-400">
+                              #{m.id}
+                            </p>
+                          </td>
+
+                          {/* Banco / Caja */}
+                          <td className="px-3 py-2.5 align-top">
+                            <p className="font-bold text-[#001D3D] whitespace-nowrap">
+                              {m.instrumento || "—"}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">
+                                {m.moneda}
+                              </span>
+                              {m.sucursal && (
+                                <span className="text-[11px] text-slate-500 truncate max-w-[120px]">
+                                  {m.sucursal}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Tipo / Documento */}
+                          <td className="px-3 py-2.5 whitespace-nowrap align-top">
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-black text-[10px] ${
+                                  esEntrada
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : "bg-red-50 text-red-700 border border-red-200"
+                                }`}
+                              >
+                                {esEntrada ? "↑ ENTRADA" : "↓ SALIDA"}
+                              </span>
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-[#EDF3FA] text-[#003566] font-bold text-[10px]">
+                                {m.tipo_documento}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Nombre / Referencia / Detalle */}
+                          <td className="px-3 py-2.5 align-top max-w-[320px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {m.tercero_nombre && (
+                                <span className="font-bold text-[#001D3D]">
+                                  {m.tercero_nombre}
+                                </span>
+                              )}
+                              {m.numero_venta && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#001D3D] text-white font-mono text-[10px] font-bold">
+                                  {m.numero_venta}
+                                </span>
+                              )}
+                              {m.categoria_gasto && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                                  {m.categoria_gasto}
+                                </span>
+                              )}
+                            </div>
+                            {m.referencia && (
+                              <p className="font-mono text-[11px] text-slate-700 mt-0.5 truncate">
+                                Ref: {m.referencia}
+                              </p>
+                            )}
+                            {m.nota ? (
+                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                                {m.nota}
+                              </p>
+                            ) : (
+                              !m.tercero_nombre &&
+                              !m.referencia && (
+                                <span className="text-slate-400">—</span>
+                              )
+                            )}
+                          </td>
+
+                          {/* Monto Origen */}
+                          <td
+                            className={`px-3 py-2.5 text-right whitespace-nowrap font-black align-top ${
+                              esEntrada ? "text-emerald-700" : "text-red-700"
+                            }`}
+                          >
+                            {esEntrada ? "+" : "-"}
+                            {formatearMontoConMoneda(
+                              m.monto_moneda_origen,
+                              m.moneda
+                            )}
+                          </td>
+
+                          {/* Equiv. USD */}
+                          <td
+                            className={`px-3 py-2.5 text-right whitespace-nowrap font-bold align-top ${
+                              esEntrada ? "text-emerald-700" : "text-red-700"
+                            }`}
+                          >
+                            {m.usd_firmado >= 0 ? "+" : "-"}
+                            {formatearUsd(Math.abs(m.usd_firmado))}
+                          </td>
+
+                          {/* Estado */}
+                          <td className="px-3 py-2.5 text-center whitespace-nowrap align-top">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                m.conciliado
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-amber-50 text-amber-700 border border-amber-200"
+                              }`}
+                            >
+                              {m.conciliado ? "Conciliado" : "Pendiente"}
+                            </span>
+                          </td>
+
+                          {/* Acciones */}
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap align-top">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetalleMovimiento(m)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-xs font-bold cursor-pointer transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#003566]" />
+                                Ver
+                              </button>
+                              {puedeAnular && (
+                                <button
+                                  type="button"
+                                  onClick={() => void anularMovimientoLibro(m)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Anular
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== PESTAÑA 2: CAMBIOS DE DIVISA Y TRASLADOS ==================== */}
+      {pestana === "cambios" && (
+        <div className="space-y-6">
+          {/* KPIs de Diferencial Cambiario */}
+          {datos && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
+                  <span>Total Ganancia Cambiaria</span>
+                  <TrendingUp className="h-4 w-4" />
+                </div>
+                <p className="mt-1.5 text-2xl font-black text-emerald-700 cifra-tabular">
+                  +{formatearUsd(datos.resumen.total_ganancia_usd)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-red-800">
+                  <span>Total Pérdida Cambiaria</span>
+                  <TrendingDown className="h-4 w-4" />
+                </div>
+                <p className="mt-1.5 text-2xl font-black text-red-700 cifra-tabular">
+                  -{formatearUsd(datos.resumen.total_perdida_usd)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                  <span>Resultado Neto Cambiario</span>
+                  <ArrowLeftRight className="h-4 w-4 text-[#003566]" />
+                </div>
+                <p
+                  className={`mt-1.5 text-2xl font-black cifra-tabular ${
+                    datos.resumen.resultado_neto_usd > 0
+                      ? "text-emerald-700"
+                      : datos.resumen.resultado_neto_usd < 0
+                        ? "text-red-700"
+                        : "text-[#001D3D]"
+                  }`}
+                >
+                  {datos.resumen.resultado_neto_usd >= 0 ? "+" : ""}
+                  {formatearUsd(datos.resumen.resultado_neto_usd)}
+                </p>
+              </div>
+            </div>
+          )}
 
       {/* Formulario con Calculadora en Vivo (solo ADMIN) */}
       {esAdmin && mostrarForm && (
@@ -858,6 +1640,247 @@ export default function PaginaTesoreria() {
           </div>
         )}
       </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: DETALLE COMPLETO DEL MOVIMIENTO ==================== */}
+      {detalleMovimiento && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setDetalleMovimiento(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Cabecera del modal */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-black text-[#001D3D]">
+                    Detalle Completo del Movimiento #{detalleMovimiento.id}
+                  </h3>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                      detalleMovimiento.tipo_movimiento === "INGRESO"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-red-50 text-red-700 border border-red-200"
+                    }`}
+                  >
+                    {detalleMovimiento.tipo_movimiento === "INGRESO"
+                      ? "↑ ENTRADA"
+                      : "↓ SALIDA"}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EDF3FA] text-[#003566] text-[11px] font-bold">
+                    {detalleMovimiento.tipo_documento}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Fecha: <span className="font-bold text-[#001D3D]">{detalleMovimiento.fecha}</span> ·{" "}
+                  {detalleMovimiento.instrumento} ({detalleMovimiento.moneda})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetalleMovimiento(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Bloque destacado de montos */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-200/70">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Monto Moneda Origen
+                </p>
+                <p
+                  className={`text-lg font-black cifra-tabular mt-0.5 ${
+                    detalleMovimiento.tipo_movimiento === "INGRESO"
+                      ? "text-emerald-700"
+                      : "text-red-700"
+                  }`}
+                >
+                  {detalleMovimiento.tipo_movimiento === "INGRESO" ? "+" : "-"}
+                  {formatearMontoConMoneda(
+                    detalleMovimiento.monto_moneda_origen,
+                    detalleMovimiento.moneda
+                  )}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-200/70">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Equivalente USD Real
+                </p>
+                <p
+                  className={`text-lg font-black cifra-tabular mt-0.5 ${
+                    detalleMovimiento.usd_firmado >= 0
+                      ? "text-emerald-700"
+                      : "text-red-700"
+                  }`}
+                >
+                  {detalleMovimiento.usd_firmado >= 0 ? "+" : "-"}
+                  {formatearUsd(Math.abs(detalleMovimiento.usd_real))}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-200/70">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Equivalente USD Nominal
+                </p>
+                <p className="text-lg font-black cifra-tabular text-[#001D3D] mt-0.5">
+                  {formatearUsd(detalleMovimiento.usd_nominal)}
+                </p>
+              </div>
+            </div>
+
+            {/* Cuadrícula de campos detallados */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">ID / Fecha</p>
+                <p className="font-bold text-[#001D3D] mt-0.5 font-mono">
+                  #{detalleMovimiento.id} · {detalleMovimiento.fecha}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Banco / Caja</p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.instrumento} ({detalleMovimiento.moneda})
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Cliente / Proveedor
+                </p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.tercero_nombre || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Nro. Venta</p>
+                <p className="font-bold text-[#001D3D] font-mono mt-0.5">
+                  {detalleMovimiento.numero_venta || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Asesor</p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.asesor || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Sucursal</p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.sucursal || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Categoría de Gasto
+                </p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.categoria_gasto || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Referencia</p>
+                <p className="font-bold text-[#001D3D] font-mono mt-0.5 break-all">
+                  {detalleMovimiento.referencia || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Tasas del Día (BCV / USDT)
+                </p>
+                <p className="font-bold text-[#001D3D] cifra-tabular mt-0.5">
+                  BCV: {detalleMovimiento.tasa_bcv_dia > 0 ? detalleMovimiento.tasa_bcv_dia.toFixed(2) : "—"} ·{" "}
+                  USDT: {detalleMovimiento.tasa_usdt_dia > 0 ? detalleMovimiento.tasa_usdt_dia.toFixed(2) : "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Estado de Verificación
+                </p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.estado_verificacion || "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Conciliado Bancariamente
+                </p>
+                <p className="mt-0.5">
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      detalleMovimiento.conciliado
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border border-amber-200"
+                    }`}
+                  >
+                    {detalleMovimiento.conciliado ? "Sí · Conciliado" : "No · Pendiente"}
+                  </span>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  Verificado por
+                </p>
+                <p className="font-bold text-[#001D3D] mt-0.5">
+                  {detalleMovimiento.verificado_por || "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* Nota completa */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+              <p className="text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Nota / Concepto Completo
+              </p>
+              <p className="text-sm text-[#001D3D] whitespace-pre-wrap break-words">
+                {detalleMovimiento.nota || "Sin nota registrada."}
+              </p>
+            </div>
+
+            {/* Pie del modal */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div>
+                {esDireccion &&
+                  !detalleMovimiento.venta_id &&
+                  detalleMovimiento.tipo_documento !== "VENTA" && (
+                    <button
+                      type="button"
+                      onClick={() => void anularMovimientoLibro(detalleMovimiento)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Anular Movimiento
+                    </button>
+                  )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetalleMovimiento(null)}
+                className="px-4 py-2 rounded-xl bg-[#001D3D] hover:bg-[#003566] text-white text-xs font-bold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

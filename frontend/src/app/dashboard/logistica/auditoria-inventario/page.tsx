@@ -11,13 +11,16 @@ import {
   Copy,
   FileSpreadsheet,
   Lock,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
   Save,
   ScanBarcode,
   Search,
+  Trash2,
   TrendingUp,
+  X,
 } from "lucide-react";
 import ModulePanelLayout, {
   type KpiCardItem,
@@ -261,6 +264,86 @@ export default function PaginaAuditoriaInventario() {
   const [modalCerrar, setModalCerrar] = useState(false);
   const [aplicarAjustesCierre, setAplicarAjustesCierre] = useState(false);
   const [obsCierre, setObsCierre] = useState("");
+
+  // Modal editar ítem/serial mal tipeado en auditoría abierta
+  const [detalleEditar, setDetalleEditar] = useState<AuditoriaDetalleItem | null>(null);
+  const [editSerialDet, setEditSerialDet] = useState("");
+  const [editCantDet, setEditCantDet] = useState("");
+  const [editObsDet, setEditObsDet] = useState("");
+  const [editCorregirInv, setEditCorregirInv] = useState(false);
+
+  const abrirEditarDetalle = (d: AuditoriaDetalleItem) => {
+    setDetalleEditar(d);
+    setEditSerialDet(d.serial || "");
+    setEditCantDet(d.cantidad_contada !== null ? String(d.cantidad_contada) : "1");
+    setEditObsDet(d.observacion || "");
+    setEditCorregirInv(false);
+  };
+
+  const guardarEdicionDetalle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auditoriaActiva || !detalleEditar) return;
+    setProcesando(true);
+    setError(null);
+    setExito(null);
+    try {
+      const payload: Record<string, unknown> = {
+        observacion: editObsDet.trim(),
+        corregir_en_inventario: editCorregirInv,
+      };
+      if (detalleEditar.tipo_item === "EQUIPO" && editSerialDet.trim()) {
+        payload.serial = editSerialDet.trim().toUpperCase();
+      }
+      if (editCantDet.trim() !== "") {
+        payload.cantidad_contada = Math.max(0, Number(editCantDet) || 0);
+      }
+      const res = await solicitarApi<{ mensaje: string }>(
+        `/api/logistica/auditoria-inventario/${auditoriaActiva.id}/detalles/${detalleEditar.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+      setDetalleEditar(null);
+      setExito(res.mensaje || "Registro corregido correctamente.");
+      await seleccionarAuditoria(auditoriaActiva.id);
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi ? err.message : "No se pudo corregir el registro."
+      );
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  const eliminarOResetearDetalle = async (d: AuditoriaDetalleItem) => {
+    if (!auditoriaActiva) return;
+    const esSobrante = (d.cantidad_teorica ?? 0) === 0;
+    const ident = d.serial || d.sku || `#${d.id}`;
+    const ok = window.confirm(
+      esSobrante
+        ? `¿Eliminar el serial sobrante "${ident}" del conteo de esta auditoría?`
+        : `¿Reiniciar el conteo de "${ident}" a PENDIENTE?`
+    );
+    if (!ok) return;
+    setProcesando(true);
+    setError(null);
+    setExito(null);
+    try {
+      const res = await solicitarApi<{ mensaje: string }>(
+        `/api/logistica/auditoria-inventario/${auditoriaActiva.id}/detalles/${d.id}`,
+        { method: "DELETE" }
+      );
+      setExito(res.mensaje || "Conteo actualizado.");
+      await seleccionarAuditoria(auditoriaActiva.id);
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi ? err.message : "No se pudo actualizar el registro."
+      );
+    } finally {
+      setProcesando(false);
+    }
+  };
 
   // Análisis
   const [flujo, setFlujo] = useState<FlujoSemanalResp | null>(null);
@@ -859,6 +942,9 @@ export default function PaginaAuditoriaInventario() {
                             <th className="px-3 py-2.5 text-right">Costo Unit.</th>
                           )}
                           <th className="px-3 py-2.5 text-center">Estado</th>
+                          {auditoriaActiva.estado === "ABIERTA" && (
+                            <th className="px-3 py-2.5 text-right">Acciones</th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -947,6 +1033,34 @@ export default function PaginaAuditoriaInventario() {
                                   }
                                 />
                               </td>
+                              {auditoriaActiva.estado === "ABIERTA" && (
+                                <td className="px-3 py-2 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => abrirEditarDetalle(d)}
+                                      title="Editar serial, cantidad u observación"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-[#EDF3FA] text-[#003566] text-[11px] font-bold cursor-pointer transition-colors"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void eliminarOResetearDetalle(d)}
+                                      title={
+                                        (d.cantidad_teorica ?? 0) === 0
+                                          ? "Eliminar serial sobrante del conteo"
+                                          : "Reiniciar conteo a PENDIENTE"
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold cursor-pointer transition-colors"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      Quitar
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -1388,6 +1502,107 @@ export default function PaginaAuditoriaInventario() {
                     className="px-4 py-2 rounded-xl bg-[#001D3D] hover:bg-[#003566] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
                   >
                     {procesando ? "Cerrando..." : "Confirmar Cierre"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal editar serial / conteo mal tipeado */}
+        {detalleEditar && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4 border border-slate-200">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-black text-[#001D3D]">
+                    Corregir Conteo / Serial
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {detalleEditar.descripcion || detalleEditar.serial || detalleEditar.sku}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetalleEditar(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  aria-label="Cerrar modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={guardarEdicionDetalle} className="space-y-3">
+                {detalleEditar.tipo_item === "EQUIPO" && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Serial del equipo
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editSerialDet}
+                      onChange={(e) => setEditSerialDet(e.target.value)}
+                      placeholder="Escribe el serial correcto..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm uppercase focus:border-[#003566] focus:outline-none"
+                    />
+                    {(detalleEditar.cantidad_teorica ?? 0) === 0 && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Si el serial corregido coincide con un equipo esperado en esta auditoría, se confirmará automáticamente y se eliminará el sobrante mal tipeado.
+                      </p>
+                    )}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Cantidad física contada
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editCantDet}
+                    onChange={(e) => setEditCantDet(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold focus:border-[#003566] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Observación
+                  </label>
+                  <input
+                    type="text"
+                    value={editObsDet}
+                    onChange={(e) => setEditObsDet(e.target.value)}
+                    placeholder="Ej. Corrección de tipeo en serial..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-[#003566] focus:outline-none"
+                  />
+                </div>
+                {detalleEditar.tipo_item === "EQUIPO" && (detalleEditar.cantidad_teorica ?? 0) > 0 && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editCorregirInv}
+                      onChange={(e) => setEditCorregirInv(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="text-xs text-amber-900">
+                      <strong>Corregir también en Inventario de Equipos:</strong> actualiza el serial directamente en la ficha maestra del equipo.
+                    </span>
+                  </label>
+                )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetalleEditar(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={procesando}
+                    className="px-4 py-2 rounded-xl bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+                  >
+                    {procesando ? "Guardando..." : "Guardar Corrección"}
                   </button>
                 </div>
               </form>
