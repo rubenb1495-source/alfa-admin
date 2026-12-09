@@ -1,10 +1,12 @@
-"use client";
+﻿"use client";
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   CheckCircle2,
   ClipboardCheck,
+  DollarSign,
   FileText,
   MessageCircle,
   Printer,
@@ -12,9 +14,11 @@ import {
   Send,
   Shield,
   Wrench,
+  X,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
 import { descargarPdfApi, solicitarApi } from "@/servicios/api";
+import type { InstrumentoFinanciero } from "@/tipos/finanzas";
 import { MARCA_ALFA } from "@/config/brand";
 
 import { usarAutoRefresco } from "@/lib/autoSync";
@@ -85,6 +89,11 @@ interface OrdenRecepcion {
   fecha_recepcion: string | null;
   diagnostico_tecnico: string;
   solucion_aplicada: string;
+  monto_pagado_ingreso_usd: number;
+  tipo_pago_ingreso: "" | "PAGO_REVISION" | "ABONO_SERVICIO";
+  instrumento_pago_id: number | null;
+  referencia_pago_ingreso: string;
+  pago_ingreso_id: number | null;
 }
 
 const ACCESORIOS_OPCIONES = [
@@ -139,16 +148,45 @@ function limpiarTelefonoWa(tel: string): string {
   return `58${dig}`;
 }
 
+function filtrarYOrdenarInstrumentos(lista: InstrumentoFinanciero[]): InstrumentoFinanciero[] {
+  const base = lista.filter((i) => {
+    const nom = (i.nombre || "").trim().toLowerCase();
+    if (nom.includes("cuenta por cobrar") || nom.includes("cashea")) return false;
+    return true;
+  });
+
+  const tieneEfectivoTienda = base.some((i) =>
+    (i.nombre || "").toLowerCase().includes("efectivo tienda")
+  );
+  const sinEfectivoAdminDuplicado = base.filter((i) => {
+    const nom = (i.nombre || "").trim().toLowerCase();
+    if (tieneEfectivoTienda && nom === "efectivo divisas") return false;
+    return true;
+  });
+
+  const sinCajasChicas = sinEfectivoAdminDuplicado.filter(
+    (i) => !(i.nombre || "").toLowerCase().includes("caja chica")
+  );
+  const final = sinCajasChicas.length > 0 ? sinCajasChicas : sinEfectivoAdminDuplicado;
+
+  return [...final].sort((a, b) => {
+    const aEsEfectivoTienda = (a.nombre || "").toLowerCase().includes("efectivo tienda") ? 0 : 1;
+    const bEsEfectivoTienda = (b.nombre || "").toLowerCase().includes("efectivo tienda") ? 0 : 1;
+    return aEsEfectivoTienda - bEsEfectivoTienda;
+  });
+}
+
 export default function PaginaRecepcionTecnica() {
   const { usuario } = usarSesion();
   const esTecnico = usuario?.rol === "TECNICO";
-  const esDirector = usuario?.rol === "DIRECTOR";
+  const esDirector = String(usuario?.rol || "") === "DIRECTOR";
   const puedeCrear = !esTecnico && !esDirector;
 
   const [pestana, setPestana] = useState<"nueva" | "bandeja">(
     puedeCrear ? "nueva" : "bandeja"
   );
   const [tecnicos, setTecnicos] = useState<TecnicoItem[]>([]);
+  const [instrumentos, setInstrumentos] = useState<InstrumentoFinanciero[]>([]);
   const [ordenes, setOrdenes] = useState<OrdenRecepcion[]>([]);
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -168,6 +206,18 @@ export default function PaginaRecepcionTecnica() {
   const [editDiagnostico, setEditDiagnostico] = useState("");
   const [editSolucion, setEditSolucion] = useState("");
   const [editRepAprobada, setEditRepAprobada] = useState(false);
+
+  // Modal de cobro rápido (Revisión / Abono) en bandeja
+  const [ordenCobrando, setOrdenCobrando] = useState<OrdenRecepcion | null>(null);
+  const [modalTipoPago, setModalTipoPago] = useState<"PAGO_REVISION" | "ABONO_SERVICIO">(
+    "PAGO_REVISION"
+  );
+  const [modalMontoUsd, setModalMontoUsd] = useState("10");
+  const [modalInstrumentoId, setModalInstrumentoId] = useState("");
+  const [modalReferencia, setModalReferencia] = useState("");
+  const [modalNota, setModalNota] = useState("");
+  const [guardandoCobro, setGuardandoCobro] = useState(false);
+  const [convirtiendoId, setConvirtiendoId] = useState<number | null>(null);
 
   // Formulario Nueva Recepción
   const [tipoOrden, setTipoOrden] = useState<"GARANTIA" | "SERVICIO_TECNICO">("GARANTIA");
@@ -199,6 +249,15 @@ export default function PaginaRecepcionTecnica() {
   const [tecnicoAsignadoId, setTecnicoAsignadoId] = useState("");
   const [condicionesAceptadas, setCondicionesAceptadas] = useState(true);
 
+  // Cobro opcional al ingreso (solo SERVICIO_TECNICO)
+  const [cobrarAlIngreso, setCobrarAlIngreso] = useState(false);
+  const [tipoPagoIngreso, setTipoPagoIngreso] = useState<"PAGO_REVISION" | "ABONO_SERVICIO">(
+    "PAGO_REVISION"
+  );
+  const [montoPagoIngreso, setMontoPagoIngreso] = useState("10");
+  const [instrumentoPagoId, setInstrumentoPagoId] = useState("");
+  const [referenciaPagoIngreso, setReferenciaPagoIngreso] = useState("");
+
   const cargarDatos = useCallback(async () => {
     setCargando(true);
     try {
@@ -208,14 +267,20 @@ export default function PaginaRecepcionTecnica() {
       if (filtroTecnico) params.set("tecnico_asignado_id", filtroTecnico);
       if (filtroTexto.trim()) params.set("q", filtroTexto.trim());
 
-      const [tecs, ords] = await Promise.all([
+      const [tecs, ords, insts] = await Promise.all([
         solicitarApi<TecnicoItem[]>("/api/recepcion-tecnica/tecnicos"),
         solicitarApi<OrdenRecepcion[]>(
           `/api/recepcion-tecnica${params.toString() ? `?${params.toString()}` : ""}`
         ),
+        solicitarApi<InstrumentoFinanciero[]>(
+          "/api/finanzas/instrumentos?solo_liquidos=true"
+        ).catch(() => []),
       ]);
       setTecnicos(tecs);
       setOrdenes(ords);
+      const filtrados = filtrarYOrdenarInstrumentos(insts);
+      setInstrumentos(filtrados);
+      setInstrumentoPagoId((prev) => prev || (filtrados[0] ? String(filtrados[0].id) : ""));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Error cargando órdenes.");
     } finally {
@@ -271,6 +336,7 @@ export default function PaginaRecepcionTecnica() {
       setCondicionesAceptadas(false);
     } else {
       setCondicionesAceptadas(true);
+      setCobrarAlIngreso(false);
     }
   };
 
@@ -341,6 +407,19 @@ export default function PaginaRecepcionTecnica() {
       return;
     }
 
+    const registrarCobroIngreso = tipoOrden === "SERVICIO_TECNICO" && cobrarAlIngreso;
+    const montoCobroNum = Number(montoPagoIngreso);
+    if (registrarCobroIngreso) {
+      if (!Number.isFinite(montoCobroNum) || montoCobroNum <= 0) {
+        setError("Indica un monto USD válido mayor a 0 para el cobro de ingreso.");
+        return;
+      }
+      if (!instrumentoPagoId) {
+        setError("Selecciona la caja o banco donde ingresó el pago.");
+        return;
+      }
+    }
+
     const detallesEsteticos = [...esteticosSel, esteticosObs.trim()]
       .filter(Boolean)
       .join(" · ");
@@ -354,33 +433,42 @@ export default function PaginaRecepcionTecnica() {
 
     setGuardando(true);
     try {
+      const payload: Record<string, unknown> = {
+        tipo_orden: tipoOrden,
+        tecnico_asignado_id: tecnicoAsignadoId ? Number(tecnicoAsignadoId) : null,
+        enviar_a_tecnico: Boolean(tecnicoAsignadoId),
+        cliente_id: clienteId,
+        cliente_nombre: clienteNombre,
+        cliente_documento: clienteDocumento,
+        cliente_telefono: clienteTelefono,
+        venta_id: tipoOrden === "GARANTIA" ? ventaSeleccionada?.venta_id ?? null : null,
+        numero_nota_venta:
+          tipoOrden === "GARANTIA" ? ventaSeleccionada?.numero_nota_venta ?? null : null,
+        equipo_id: tipoOrden === "GARANTIA" ? equipoId : null,
+        marca,
+        modelo,
+        serial,
+        especificaciones,
+        clave_acceso: claveAcceso,
+        falla_declarada_cliente: fallaDeclarada,
+        accesorios_entregados: accesoriosSel,
+        accesorios_otros: accesoriosOtros,
+        detalles_esteticos: detallesEsteticos,
+        detalles_sistema_recepcion: detallesSistema,
+        equipo_llega_apagado: equipoLlegaApagado,
+        condiciones_aceptadas: condicionesAceptadas,
+      };
+
+      if (registrarCobroIngreso) {
+        payload.monto_pagado_ingreso_usd = montoCobroNum;
+        payload.tipo_pago_ingreso = tipoPagoIngreso;
+        payload.instrumento_pago_id = Number(instrumentoPagoId);
+        payload.referencia_pago_ingreso = referenciaPagoIngreso.trim();
+      }
+
       const creada = await solicitarApi<OrdenRecepcion>("/api/recepcion-tecnica", {
         method: "POST",
-        body: JSON.stringify({
-          tipo_orden: tipoOrden,
-          tecnico_asignado_id: tecnicoAsignadoId ? Number(tecnicoAsignadoId) : null,
-          enviar_a_tecnico: Boolean(tecnicoAsignadoId),
-          cliente_id: clienteId,
-          cliente_nombre: clienteNombre,
-          cliente_documento: clienteDocumento,
-          cliente_telefono: clienteTelefono,
-          venta_id: tipoOrden === "GARANTIA" ? ventaSeleccionada?.venta_id ?? null : null,
-          numero_nota_venta:
-            tipoOrden === "GARANTIA" ? ventaSeleccionada?.numero_nota_venta ?? null : null,
-          equipo_id: tipoOrden === "GARANTIA" ? equipoId : null,
-          marca,
-          modelo,
-          serial,
-          especificaciones,
-          clave_acceso: claveAcceso,
-          falla_declarada_cliente: fallaDeclarada,
-          accesorios_entregados: accesoriosSel,
-          accesorios_otros: accesoriosOtros,
-          detalles_esteticos: detallesEsteticos,
-          detalles_sistema_recepcion: detallesSistema,
-          equipo_llega_apagado: equipoLlegaApagado,
-          condiciones_aceptadas: condicionesAceptadas,
-        }),
+        body: JSON.stringify(payload),
       });
 
       setMensaje(`Orden ${creada.codigo} guardada correctamente. Abriendo comprobante PDF...`);
@@ -407,12 +495,90 @@ export default function PaginaRecepcionTecnica() {
       setSistemaSel([]);
       setSistemaObs("");
       setTecnicoAsignadoId("");
+      setCobrarAlIngreso(false);
+      setTipoPagoIngreso("PAGO_REVISION");
+      setMontoPagoIngreso("10");
+      setInstrumentoPagoId(instrumentos[0] ? String(instrumentos[0].id) : "");
+      setReferenciaPagoIngreso("");
       setPestana("bandeja");
       await cargarDatos();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error al registrar la recepción.");
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const abrirModalCobro = (o: OrdenRecepcion) => {
+    setError(null);
+    setMensaje(null);
+    setOrdenCobrando(o);
+    setModalTipoPago("PAGO_REVISION");
+    setModalMontoUsd("10");
+    setModalInstrumentoId(instrumentos[0] ? String(instrumentos[0].id) : "");
+    setModalReferencia("");
+    setModalNota("");
+  };
+
+  const registrarPagoOrden = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ordenCobrando) return;
+    setError(null);
+    setMensaje(null);
+
+    const monto = Number(modalMontoUsd);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      setError("Indica un monto USD válido mayor a 0.");
+      return;
+    }
+    if (!modalInstrumentoId) {
+      setError("Selecciona la caja o banco donde ingresó el pago.");
+      return;
+    }
+
+    setGuardandoCobro(true);
+    try {
+      await solicitarApi(`/api/recepcion-tecnica/${ordenCobrando.id}/registrar-pago`, {
+        method: "POST",
+        body: JSON.stringify({
+          monto_usd: monto,
+          tipo_pago: modalTipoPago,
+          instrumento_id: Number(modalInstrumentoId),
+          referencia: modalReferencia.trim(),
+          nota: modalNota.trim() || undefined,
+        }),
+      });
+      const etiqueta =
+        modalTipoPago === "ABONO_SERVICIO" ? "Abono de Servicio" : "Pago de Revisión";
+      setMensaje(`${etiqueta} de $${monto.toFixed(2)} registrado en orden ${ordenCobrando.codigo}.`);
+      setOrdenCobrando(null);
+      await cargarDatos();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "No se pudo registrar el cobro.");
+    } finally {
+      setGuardandoCobro(false);
+    }
+  };
+
+  const convertirRevisionAAbono = async (o: OrdenRecepcion) => {
+    setError(null);
+    setMensaje(null);
+    setConvirtiendoId(o.id);
+    try {
+      await solicitarApi(`/api/recepcion-tecnica/${o.id}/tipo-pago`, {
+        method: "PATCH",
+        body: JSON.stringify({ tipo_pago: "ABONO_SERVICIO" }),
+      });
+      setMensaje(
+        `Orden ${o.codigo}: pago de $${Number(o.monto_pagado_ingreso_usd || 0).toFixed(
+          2
+        )} convertido a Abono de Servicio.`
+      );
+      await cargarDatos();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "No se pudo convertir el pago a abono.");
+    } finally {
+      setConvirtiendoId(null);
     }
   };
 
@@ -908,6 +1074,107 @@ export default function PaginaRecepcionTecnica() {
             </div>
           </div>
 
+          {/* Cobro de Revisión o Abono al Ingreso (Opcional): SOLO SERVICIO_TECNICO */}
+          {tipoOrden === "SERVICIO_TECNICO" && (
+            <div className="bg-[#FFFFFF] rounded-xl border border-slate-200 p-4 space-y-3 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[#001D3D] flex items-center gap-2">
+                  <DollarSign className="w-4 h-4 text-[#003566]" />
+                  Cobro de Revisión o Abono al Ingreso (Opcional)
+                </h3>
+                <span className="text-xs text-slate-500">
+                  Se registra automáticamente en caja/tesorería
+                </span>
+              </div>
+
+              <label
+                className={`flex items-center gap-2.5 p-3 rounded-lg border text-sm font-medium cursor-pointer transition ${
+                  cobrarAlIngreso
+                    ? "bg-[#003566]/5 border-[#003566]/40 text-[#001D3D]"
+                    : "bg-[#F6F6F6] border-slate-200 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={cobrarAlIngreso}
+                  onChange={(e) => setCobrarAlIngreso(e.target.checked)}
+                  className="rounded border-slate-300 accent-[#003566]"
+                />
+                El cliente entregó pago de revisión o abono en este momento
+              </label>
+
+              {cobrarAlIngreso && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Concepto del cobro
+                    </label>
+                    <select
+                      value={tipoPagoIngreso}
+                      onChange={(e) =>
+                        setTipoPagoIngreso(e.target.value as "PAGO_REVISION" | "ABONO_SERVICIO")
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                    >
+                      <option value="PAGO_REVISION">
+                        Pago de Revisión (convertible a abono si repara)
+                      </option>
+                      <option value="ABONO_SERVICIO">Abono a Servicio Técnico</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Monto USD *
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      required={cobrarAlIngreso}
+                      value={montoPagoIngreso}
+                      onChange={(e) => setMontoPagoIngreso(e.target.value)}
+                      placeholder="10"
+                      className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Caja / Banco donde ingresó el pago *
+                    </label>
+                    <select
+                      required={cobrarAlIngreso}
+                      value={instrumentoPagoId}
+                      onChange={(e) => setInstrumentoPagoId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                    >
+                      <option value="">— Seleccionar caja o banco —</option>
+                      {instrumentos.map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.nombre} ({inst.moneda})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Referencia (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={referenciaPagoIngreso}
+                      onChange={(e) => setReferenciaPagoIngreso(e.target.value)}
+                      placeholder="Ej. Últimos dígitos Pago Móvil / Zelle / Efectivo"
+                      className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Asignación al Técnico y Botón de Guardado */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="flex-1 max-w-md">
@@ -1022,12 +1289,23 @@ export default function PaginaRecepcionTecnica() {
                         </span>
                       )}
                       {o.tipo_orden === "SERVICIO_TECNICO" && (
-                        <span className="text-xs font-medium text-slate-600">
-                          Revisión:{" "}
-                          {o.reparacion_aprobada
-                            ? "Exonerada ($0)"
-                            : `$${o.costo_revision_efectivo_usd.toFixed(2)}`}
-                        </span>
+                        <>
+                          {(o.monto_pagado_ingreso_usd || 0) > 0 &&
+                          o.tipo_pago_ingreso === "ABONO_SERVICIO" ? (
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              Abono Servicio: ${Number(o.monto_pagado_ingreso_usd).toFixed(2)}
+                            </span>
+                          ) : (o.monto_pagado_ingreso_usd || 0) > 0 &&
+                            o.tipo_pago_ingreso === "PAGO_REVISION" ? (
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                              Revisión Pagada: ${Number(o.monto_pagado_ingreso_usd).toFixed(2)}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#F6F6F6] text-slate-600 border border-slate-200">
+                              Sin cobro registrado
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                     <div className="text-sm font-medium text-slate-800">
@@ -1040,14 +1318,44 @@ export default function PaginaRecepcionTecnica() {
                       Falla: {o.falla_declarada_cliente}
                       {o.numero_nota_venta ? ` · Nota: ${o.numero_nota_venta}` : ""} · Técnico:{" "}
                       <strong>{o.tecnico_asignado_nombre || "Sin asignar"}</strong>
+                      {o.tipo_orden === "SERVICIO_TECNICO" && o.referencia_pago_ingreso
+                        ? ` · Ref. cobro: ${o.referencia_pago_ingreso}`
+                        : ""}
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {o.tipo_orden === "SERVICIO_TECNICO" &&
+                      !esTecnico &&
+                      !esDirector &&
+                      (o.monto_pagado_ingreso_usd || 0) === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => abrirModalCobro(o)}
+                          className="px-3 py-1.5 rounded-lg bg-[#003566] text-white text-xs font-semibold hover:bg-[#d14e20] transition flex items-center gap-1.5 shadow-xs"
+                        >
+                          <DollarSign className="w-3.5 h-3.5" /> + Cobrar Revisión / Abono
+                        </button>
+                      )}
+                    {o.tipo_orden === "SERVICIO_TECNICO" &&
+                      !esTecnico &&
+                      !esDirector &&
+                      (o.monto_pagado_ingreso_usd || 0) > 0 &&
+                      o.tipo_pago_ingreso === "PAGO_REVISION" && (
+                        <button
+                          type="button"
+                          disabled={convirtiendoId === o.id}
+                          onClick={() => void convertirRevisionAAbono(o)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition flex items-center gap-1.5 shadow-xs disabled:opacity-60"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          {convirtiendoId === o.id ? "Convirtiendo..." : "Convertir a Abono"}
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={() => void abrirPdf(o.id, o.codigo)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-lg bg-[#001D3D] text-white text-xs font-medium hover:bg-slate-800 flex items-center gap-1.5"
                     >
                       <Printer className="w-3.5 h-3.5" /> PDF
                     </button>
@@ -1192,6 +1500,136 @@ export default function PaginaRecepcionTecnica() {
           </div>
         </div>
       )}
+
+      {/* Modal de cobro rápido de Revisión / Abono */}
+      {ordenCobrando && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={registrarPagoOrden}
+            className="bg-[#FFFFFF] rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-[#001D3D] flex items-center gap-2">
+                  <DollarSign className="w-4 h-4 text-[#003566]" />
+                  Cobrar Revisión / Abono
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Orden <strong className="text-[#001D3D]">{ordenCobrando.codigo}</strong> ·{" "}
+                  {ordenCobrando.cliente_nombre}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrdenCobrando(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-[#001D3D] hover:bg-[#F6F6F6]"
+                aria-label="Cerrar modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Concepto *
+                </label>
+                <select
+                  value={modalTipoPago}
+                  onChange={(e) =>
+                    setModalTipoPago(e.target.value as "PAGO_REVISION" | "ABONO_SERVICIO")
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                >
+                  <option value="PAGO_REVISION">
+                    Pago de Revisión (convertible a abono si repara)
+                  </option>
+                  <option value="ABONO_SERVICIO">Abono a Servicio Técnico</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Monto USD *
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={modalMontoUsd}
+                  onChange={(e) => setModalMontoUsd(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Caja / Banco donde ingresó el pago *
+                </label>
+                <select
+                  required
+                  value={modalInstrumentoId}
+                  onChange={(e) => setModalInstrumentoId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                >
+                  <option value="">— Seleccionar caja o banco —</option>
+                  {instrumentos.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.nombre} ({inst.moneda})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Referencia (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={modalReferencia}
+                  onChange={(e) => setModalReferencia(e.target.value)}
+                  placeholder="Ej. Últimos dígitos Pago Móvil / Zelle / Efectivo"
+                  className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Nota (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={modalNota}
+                  onChange={(e) => setModalNota(e.target.value)}
+                  placeholder="Observación adicional del cobro..."
+                  className="w-full rounded-lg border border-slate-300 bg-[#FFFFFF] px-3 py-2 text-sm text-[#001D3D] focus:outline-none focus:border-[#003566]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setOrdenCobrando(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 bg-[#F6F6F6] text-sm font-medium text-[#001D3D] hover:bg-slate-200/70 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoCobro}
+                className="px-4 py-2 rounded-lg bg-[#003566] text-white text-sm font-semibold hover:bg-[#d14e20] transition disabled:opacity-60"
+              >
+                {guardandoCobro ? "Registrando..." : "Registrar Cobro"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
+
+

@@ -19,6 +19,7 @@ import ModalCargaMasiva, {
   type TipoCargaMasiva,
 } from "@/components/ModalCargaMasiva";
 import PanelRequisicionesRepuestos from "@/components/PanelRequisicionesRepuestos";
+import ModalEquiposCompra from "@/components/ModalEquiposCompra";
 import { ErrorApi, esInstrumentoLiquido, formatearUsd, solicitarApi } from "@/servicios/api";
 import { generarSkuSugeridoCliente } from "@/servicios/sku";
 import type { ArticuloCatalogo, CatalogoPaginado, Sucursal } from "@/tipos/dominio";
@@ -106,6 +107,7 @@ export default function PaginaComprasIngresos() {
 
   // Modal carga masiva
   const [modalMasivoAbierto, setModalMasivoAbierto] = useState(false);
+  const [compraEquiposModal, setCompraEquiposModal] = useState<IngresoResumen | null>(null);
 
   // Formulario nuevo ingreso manual
   const [mostrarForm, setMostrarForm] = useState(false);
@@ -1034,6 +1036,15 @@ export default function PaginaComprasIngresos() {
                     <td className="px-4 py-3 text-center text-xs text-slate-700">
                       <span className="font-semibold">{ing.equipos_cantidad}</span> eq ·{" "}
                       <span className="font-semibold">{ing.productos_cantidad}</span> prod
+                      <div className="mt-1">
+                        <button
+                          type="button"
+                          onClick={() => setCompraEquiposModal(ing)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] px-2 py-0.5 text-[11px] font-bold text-[#003566] hover:bg-[#003566] hover:text-white cursor-pointer"
+                        >
+                          Gestionar Equipos / Etiquetas
+                        </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-[#001D3D]">
                       {formatearUsd(ing.total_compra_usd)}
@@ -1072,6 +1083,38 @@ export default function PaginaComprasIngresos() {
           </div>
         )}
       </div>
+
+      {/* Modal Gestionar Equipos y Etiquetas de la Compra */}
+      {compraEquiposModal && (
+        <ModalEquiposCompra
+          compra={{
+            id: compraEquiposModal.id,
+            numero_compra: compraEquiposModal.codigo,
+            origen: (compraEquiposModal.tipo_ingreso === "COMPRA_INTERNACIONAL"
+              ? "IMPORTACION"
+              : compraEquiposModal.tipo_ingreso === "CONSIGNACION"
+                ? "CONSIGNACION"
+                : "NACIONAL") as "IMPORTACION" | "NACIONAL" | "CONSIGNACION",
+            proveedor_id: null,
+            proveedor: compraEquiposModal.proveedor_nombre,
+            fecha: compraEquiposModal.creado_en?.slice(0, 10) || "",
+            factura_orden: "",
+            estado: (compraEquiposModal.estado === "RECIBIDA"
+              ? "RECIBIDA"
+              : compraEquiposModal.estado === "RECIBIDA_PARCIAL"
+                ? "RECIBIDA_PARCIAL"
+                : "PENDIENTE") as "PENDIENTE" | "RECIBIDA_PARCIAL" | "RECIBIDA",
+            llega_preparada: false,
+            nota: compraEquiposModal.nota || "",
+            creado_por: compraEquiposModal.registrado_por || null,
+            total_equipos: compraEquiposModal.equipos_cantidad,
+            total_componentes: compraEquiposModal.productos_cantidad,
+          }}
+          sucursales={sucursales}
+          alCerrar={() => setCompraEquiposModal(null)}
+          alActualizarCompra={() => void cargarDatos()}
+        />
+      )}
 
       {/* Modal de Carga Masiva */}
       <ModalCargaMasiva

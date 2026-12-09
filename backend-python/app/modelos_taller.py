@@ -298,9 +298,14 @@ class OrdenRecepcionTecnica(Base):
     equipo_llega_apagado: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     condiciones_aceptadas: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    # Costos de Revisión (SOLO SERVICIO_TECNICO)
+    # Costos de Revisión y Abono / Pago al Ingreso (SOLO SERVICIO_TECNICO)
     costo_revision_usd: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"), nullable=False)
     reparacion_aprobada: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    monto_pagado_ingreso_usd: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"), nullable=False)
+    tipo_pago_ingreso: Mapped[str] = mapped_column(String(30), default="", nullable=False)
+    instrumento_pago_id: Mapped[int | None] = mapped_column(ForeignKey("instrumentos_financieros.id"), nullable=True)
+    referencia_pago_ingreso: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    pago_ingreso_id: Mapped[int | None] = mapped_column(ForeignKey("pagos.id"), nullable=True)
     repuestos_usados_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
 
     # Flujo de Estados y Trazabilidad

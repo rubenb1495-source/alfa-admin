@@ -1,9 +1,9 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from decimal import Decimal
-from typing import Any
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -13,8 +13,17 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.base_datos import obtener_bd
 from app.configuracion import configuracion
-from app.modelos import RolUsuario, Sucursal, Usuario
-from app.modelos_finanzas import EstadoVenta, Venta, VentaDetalle
+from app.modelos import RolUsuario, Sucursal, TasaDiaria, Usuario
+from app.modelos_finanzas import (
+    EstadoVenta,
+    EstadoVerificacionPago,
+    InstrumentoFinanciero,
+    MonedaInstrumento,
+    Pago,
+    TipoMovimientoPago,
+    Venta,
+    VentaDetalle,
+)
 from app.modelos_logistica import Equipo, Tercero, TipoTercero
 from app.modelos_taller import EstadoOrdenRecepcion, OrdenRecepcionTecnica, TipoOrdenRecepcion
 from app.rutas.logistica import generar_correlativo
@@ -27,6 +36,7 @@ enrutador = APIRouter(prefix="/api/recepcion-tecnica", tags=["Recepción de Gara
 ROLES_CREAR_RECEPCION = (
     RolUsuario.DIRECCION.value,
     RolUsuario.ADMINISTRACION.value,
+    RolUsuario.DIRECTOR.value,
     RolUsuario.ENCARGADO_TIENDA.value,
     RolUsuario.LIDER.value,
     RolUsuario.LIDER_VENTAS.value,
@@ -55,7 +65,7 @@ ESTADOS_CERRADOS = {
 
 
 def _ahora_caracas() -> datetime:
-    return datetime.now(ZoneInfo(configuracion.ZONA_HORARIA))
+    return datetime.now(ZoneInfo(getattr(configuracion, "ZONA_HORARIA", "America/Caracas")))
 
 
 class OrdenRecepcionCrearEntrada(BaseModel):
@@ -91,10 +101,22 @@ class OrdenRecepcionCrearEntrada(BaseModel):
     equipo_llega_apagado: bool = False
     condiciones_aceptadas: bool = True
 
-    # Costo de Revisión (SOLO SERVICIO TÉCNICO; ignorado en GARANTÍA)
+    # Costo de Revisión y Abono/Pago al Ingreso (SOLO SERVICIO TÉCNICO; ignorado en GARANTÍA)
     costo_revision_usd: Decimal | None = Field(default=None, ge=Decimal("0"))
+    monto_pagado_ingreso_usd: Decimal | None = Field(default=None, ge=Decimal("0"))
+    tipo_pago_ingreso: Literal["", "PAGO_REVISION", "ABONO_SERVICIO"] = ""
+    instrumento_pago_id: int | None = None
+    referencia_pago_ingreso: str = Field(default="", max_length=120)
 
-    @field_validator("venta_id", "equipo_id", "cliente_id", "tecnico_asignado_id", "sucursal_id", mode="before")
+    @field_validator(
+        "venta_id",
+        "equipo_id",
+        "cliente_id",
+        "tecnico_asignado_id",
+        "sucursal_id",
+        "instrumento_pago_id",
+        mode="before",
+    )
     @classmethod
     def vacio_a_none_int(cls, v: Any) -> Any:
         if v == "" or v is None:
@@ -115,7 +137,103 @@ class OrdenRecepcionActualizarEntrada(BaseModel):
     diagnostico_tecnico: str | None = Field(default=None, max_length=3000)
     solucion_aplicada: str | None = Field(default=None, max_length=3000)
     reparacion_aprobada: bool | None = None
+    tipo_pago_ingreso: Literal["PAGO_REVISION", "ABONO_SERVICIO"] | None = None
     repuestos_usados: list[dict[str, Any]] | None = None
+
+
+class RegistrarPagoRecepcionEntrada(BaseModel):
+    monto_usd: Decimal = Field(gt=Decimal("0"))
+    tipo_pago: Literal["PAGO_REVISION", "ABONO_SERVICIO"] = "PAGO_REVISION"
+    instrumento_id: int
+    referencia: str = Field(default="", max_length=120)
+    nota: str = Field(default="", max_length=500)
+
+
+class CambiarTipoPagoRecepcionEntrada(BaseModel):
+    tipo_pago: Literal["PAGO_REVISION", "ABONO_SERVICIO"]
+
+
+def _r2(val: Decimal | float | int | None) -> Decimal:
+    return Decimal(str(val or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _registrar_pago_tesoreria_orden(
+    bd: Session,
+    orden: OrdenRecepcionTecnica,
+    monto_usd: Decimal,
+    tipo_pago: str,
+    instrumento_id: int,
+    referencia: str,
+    usuario_actual: Usuario,
+    nota_extra: str = "",
+) -> Pago:
+    inst = bd.query(InstrumentoFinanciero).filter(InstrumentoFinanciero.id == instrumento_id).first()
+    if inst is None:
+        raise HTTPException(status_code=404, detail="Instrumento de pago (caja/banco) no encontrado.")
+
+    hoy = obtener_fecha_hoy()
+    tasa = (
+        bd.query(TasaDiaria)
+        .filter(TasaDiaria.fecha <= hoy)
+        .order_by(TasaDiaria.fecha.desc())
+        .first()
+    )
+    tasa_bcv = tasa.tasa_bcv if tasa and tasa.tasa_bcv and tasa.tasa_bcv > 0 else Decimal("1")
+    tasa_usdt = tasa.tasa_usdt if tasa and tasa.tasa_usdt and tasa.tasa_usdt > 0 else tasa_bcv
+
+    monto_clean = _r2(monto_usd)
+    if inst.moneda == MonedaInstrumento.BS.value and tasa_bcv > 0:
+        monto_origen = _r2(monto_clean * tasa_bcv)
+        usd_real = _r2(monto_origen / tasa_usdt) if tasa_usdt > 0 else monto_clean
+    else:
+        monto_origen = monto_clean
+        usd_real = monto_clean
+
+    es_abono = tipo_pago == "ABONO_SERVICIO"
+    tipo_doc = "ABONO_ST" if es_abono else "REVISION_ST"
+    etiqueta = "Abono a servicio técnico" if es_abono else "Pago de revisión técnica"
+    nota_final = f"{etiqueta} {orden.codigo} · {orden.cliente_nombre} ({orden.modelo})"
+    if nota_extra.strip():
+        nota_final = f"{nota_final} · {nota_extra.strip()}"
+
+    pago = Pago(
+        venta_id=None,
+        instrumento_id=inst.id,
+        fecha=hoy,
+        tipo_movimiento=TipoMovimientoPago.INGRESO.value,
+        tipo_documento=tipo_doc,
+        monto_moneda_origen=monto_origen,
+        moneda=inst.moneda,
+        tasa_bcv_dia=tasa_bcv,
+        tasa_usdt_dia=tasa_usdt,
+        usd_nominal=monto_clean,
+        usd_real=usd_real,
+        cubre_promo_usd=monto_clean,
+        referencia=(referencia.strip() or orden.codigo),
+        estado_verificacion=EstadoVerificacionPago.CONFIRMADO.value,
+        verificado_por_id=usuario_actual.id,
+        nota=nota_final,
+    )
+    bd.add(pago)
+    bd.flush()
+
+    orden.monto_pagado_ingreso_usd = monto_clean
+    orden.tipo_pago_ingreso = tipo_pago
+    orden.instrumento_pago_id = inst.id
+    orden.referencia_pago_ingreso = referencia.strip() or orden.codigo
+    orden.pago_ingreso_id = pago.id
+    return pago
+
+
+def _sincronizar_tipo_pago_en_tesoreria(bd: Session, orden: OrdenRecepcionTecnica, nuevo_tipo: str) -> None:
+    orden.tipo_pago_ingreso = nuevo_tipo
+    if orden.pago_ingreso_id:
+        pago = bd.query(Pago).filter(Pago.id == orden.pago_ingreso_id).first()
+        if pago is not None:
+            es_abono = nuevo_tipo == "ABONO_SERVICIO"
+            pago.tipo_documento = "ABONO_ST" if es_abono else "REVISION_ST"
+            etiqueta = "Abono a servicio técnico (convertido desde revisión)" if es_abono else "Pago de revisión técnica"
+            pago.nota = f"{etiqueta} {orden.codigo} · {orden.cliente_nombre} ({orden.modelo})"
 
 
 def _serializar_orden(orden: OrdenRecepcionTecnica, es_tecnico: bool = False) -> dict[str, Any]:
@@ -179,6 +297,11 @@ def _serializar_orden(orden: OrdenRecepcionTecnica, es_tecnico: bool = False) ->
         "costo_revision_usd": float(orden.costo_revision_usd or 0),
         "costo_revision_efectivo_usd": costo_rev_efectivo,
         "reparacion_aprobada": bool(orden.reparacion_aprobada),
+        "monto_pagado_ingreso_usd": float(getattr(orden, "monto_pagado_ingreso_usd", 0) or 0),
+        "tipo_pago_ingreso": getattr(orden, "tipo_pago_ingreso", "") or "",
+        "instrumento_pago_id": getattr(orden, "instrumento_pago_id", None),
+        "referencia_pago_ingreso": getattr(orden, "referencia_pago_ingreso", "") or "",
+        "pago_ingreso_id": getattr(orden, "pago_ingreso_id", None),
         "repuestos_usados": repuestos,
         "fecha_recepcion": orden.fecha_recepcion.isoformat() if orden.fecha_recepcion else None,
         "fecha_envio_tecnico": orden.fecha_envio_tecnico.isoformat() if orden.fecha_envio_tecnico else None,
@@ -491,6 +614,29 @@ def crear_orden_recepcion(
         fecha_envio_tecnico=ahora if estado_inicial == EstadoOrdenRecepcion.ENVIADO_A_TECNICO.value else None,
     )
     bd.add(orden)
+    bd.flush()
+
+    if (
+        not es_garantia
+        and datos.monto_pagado_ingreso_usd is not None
+        and datos.monto_pagado_ingreso_usd > Decimal("0")
+    ):
+        if datos.instrumento_pago_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Debes seleccionar la caja o banco donde ingresó el pago de revisión / abono.",
+            )
+        tipo_pago_ef = datos.tipo_pago_ingreso or "PAGO_REVISION"
+        _registrar_pago_tesoreria_orden(
+            bd=bd,
+            orden=orden,
+            monto_usd=datos.monto_pagado_ingreso_usd,
+            tipo_pago=tipo_pago_ef,
+            instrumento_id=datos.instrumento_pago_id,
+            referencia=datos.referencia_pago_ingreso,
+            usuario_actual=usuario_actual,
+        )
+
     bd.commit()
 
     orden_completa = (
@@ -513,7 +659,7 @@ def actualizar_orden_recepcion(
     usuario_actual: Usuario = Depends(requerir_roles(*ROLES_VER_RECEPCION)),
     bd: Session = Depends(obtener_bd),
 ) -> dict[str, Any]:
-    if usuario_actual.rol == RolUsuario.DIRECTOR.value:
+    if usuario_actual.rol == "DIRECTOR":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="El rol DIRECTOR es de solo lectura.",
@@ -560,6 +706,10 @@ def actualizar_orden_recepcion(
             orden.reparacion_aprobada = bool(datos.reparacion_aprobada)
             if orden.reparacion_aprobada and orden.tipo_orden == TipoOrdenRecepcion.SERVICIO_TECNICO.value:
                 orden.costo_revision_usd = Decimal("0.00")
+                if getattr(orden, "tipo_pago_ingreso", "") == "PAGO_REVISION":
+                    _sincronizar_tipo_pago_en_tesoreria(bd, orden, "ABONO_SERVICIO")
+        if datos.tipo_pago_ingreso is not None and Decimal(str(getattr(orden, "monto_pagado_ingreso_usd", 0) or 0)) > Decimal("0"):
+            _sincronizar_tipo_pago_en_tesoreria(bd, orden, datos.tipo_pago_ingreso)
 
     if datos.diagnostico_tecnico is not None:
         orden.diagnostico_tecnico = datos.diagnostico_tecnico.strip()
@@ -589,6 +739,86 @@ def actualizar_orden_recepcion(
     return _serializar_orden(orden_actualizada, es_tecnico=es_tecnico)
 
 
+@enrutador.post("/{orden_id}/registrar-pago")
+def registrar_pago_orden_recepcion(
+    orden_id: int,
+    datos: RegistrarPagoRecepcionEntrada,
+    usuario_actual: Usuario = Depends(requerir_roles(*ROLES_CREAR_RECEPCION)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Registra el pago de revisión o abono de servicio técnico en una orden ya creada y lo ingresa a Tesorería."""
+    orden = (
+        bd.query(OrdenRecepcionTecnica)
+        .options(
+            joinedload(OrdenRecepcionTecnica.sucursal),
+            joinedload(OrdenRecepcionTecnica.recibido_por),
+            joinedload(OrdenRecepcionTecnica.tecnico_asignado),
+        )
+        .filter(OrdenRecepcionTecnica.id == orden_id)
+        .first()
+    )
+    if orden is None:
+        raise HTTPException(status_code=404, detail="Orden de recepción no encontrada.")
+    if orden.tipo_orden != TipoOrdenRecepcion.SERVICIO_TECNICO.value:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo las órdenes de Servicio Técnico admiten pago de revisión o abono.",
+        )
+    if getattr(orden, "pago_ingreso_id", None) is not None and Decimal(str(getattr(orden, "monto_pagado_ingreso_usd", 0) or 0)) > Decimal("0"):
+        raise HTTPException(
+            status_code=409,
+            detail="Esta orden ya tiene un pago de revisión/abono registrado. Puedes cambiar su estado a Abono de Servicio.",
+        )
+
+    _registrar_pago_tesoreria_orden(
+        bd=bd,
+        orden=orden,
+        monto_usd=datos.monto_usd,
+        tipo_pago=datos.tipo_pago,
+        instrumento_id=datos.instrumento_id,
+        referencia=datos.referencia,
+        usuario_actual=usuario_actual,
+        nota_extra=datos.nota,
+    )
+    bd.commit()
+    bd.refresh(orden)
+    return _serializar_orden(orden)
+
+
+@enrutador.patch("/{orden_id}/tipo-pago")
+def cambiar_tipo_pago_orden_recepcion(
+    orden_id: int,
+    datos: CambiarTipoPagoRecepcionEntrada,
+    usuario_actual: Usuario = Depends(requerir_roles(*ROLES_CREAR_RECEPCION)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Cambia el estado del pago recibido en la orden entre PAGO_REVISION y ABONO_SERVICIO sin duplicar dinero en caja."""
+    orden = (
+        bd.query(OrdenRecepcionTecnica)
+        .options(
+            joinedload(OrdenRecepcionTecnica.sucursal),
+            joinedload(OrdenRecepcionTecnica.recibido_por),
+            joinedload(OrdenRecepcionTecnica.tecnico_asignado),
+        )
+        .filter(OrdenRecepcionTecnica.id == orden_id)
+        .first()
+    )
+    if orden is None:
+        raise HTTPException(status_code=404, detail="Orden de recepción no encontrada.")
+    if Decimal(str(getattr(orden, "monto_pagado_ingreso_usd", 0) or 0)) <= Decimal("0"):
+        raise HTTPException(
+            status_code=400,
+            detail="Esta orden aún no tiene un pago de revisión o abono registrado.",
+        )
+
+    _sincronizar_tipo_pago_en_tesoreria(bd, orden, datos.tipo_pago)
+    if datos.tipo_pago == "ABONO_SERVICIO":
+        orden.reparacion_aprobada = True
+    bd.commit()
+    bd.refresh(orden)
+    return _serializar_orden(orden)
+
+
 @enrutador.get("/{orden_id}/pdf")
 def descargar_comprobante_recepcion_pdf(
     orden_id: int,
@@ -614,3 +844,4 @@ def descargar_comprobante_recepcion_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="recepcion_{orden.codigo}.pdf"'},
     )
+

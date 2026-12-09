@@ -16,7 +16,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_extendidas, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -505,6 +505,42 @@ def asegurar_columnas_compatibles() -> None:
                 )
             )
 
+    if inspector.has_table("equipos"):
+        columnas_eq_et = {col["name"] for col in inspector.get_columns("equipos")}
+        tipo_ts_eq = "TIMESTAMPTZ" if motor.dialect.name == "postgresql" else "DATETIME"
+        nuevas_eq_et = [
+            ("marca", "VARCHAR(100) NOT NULL DEFAULT ''"),
+            ("procesador", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("fecha_revision_tecnica", "DATE NULL"),
+            ("tecnico_revision", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("serial_provisional", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("especificaciones_verificadas", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("version_etiqueta", "INTEGER NOT NULL DEFAULT 1"),
+            ("etiqueta_impresa_en", f"{tipo_ts_eq} NULL"),
+        ]
+        for nombre_col, ddl_col in nuevas_eq_et:
+            if nombre_col not in columnas_eq_et:
+                with motor.begin() as conexion:
+                    conexion.execute(
+                        text(f"ALTER TABLE equipos ADD COLUMN {nombre_col} {ddl_col}")
+                    )
+
+    if inspector.has_table("ordenes_recepcion_tecnica"):
+        columnas_ort = {col["name"] for col in inspector.get_columns("ordenes_recepcion_tecnica")}
+        nuevas_ort = [
+            ("monto_pagado_ingreso_usd", "NUMERIC(10, 2) NOT NULL DEFAULT 0"),
+            ("tipo_pago_ingreso", "VARCHAR(30) NOT NULL DEFAULT ''"),
+            ("instrumento_pago_id", "INTEGER NULL"),
+            ("referencia_pago_ingreso", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("pago_ingreso_id", "INTEGER NULL"),
+        ]
+        for nombre_col, ddl_col in nuevas_ort:
+            if nombre_col not in columnas_ort:
+                with motor.begin() as conexion:
+                    conexion.execute(
+                        text(f"ALTER TABLE ordenes_recepcion_tecnica ADD COLUMN {nombre_col} {ddl_col}")
+                    )
+
 
 @asynccontextmanager
 async def ciclo_vida(_app: FastAPI) -> AsyncIterator[None]:
@@ -786,3 +822,4 @@ app.include_router(contabilidad.enrutador)
 app.include_router(cierre_diario.enrutador)
 app.include_router(operaciones.enrutador)
 app.include_router(operaciones_rapidas.enrutador)
+app.include_router(operaciones_extendidas.enrutador)

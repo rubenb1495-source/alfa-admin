@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
   History,
   Loader2,
+  Printer,
   Search,
   Wrench,
   X,
@@ -18,7 +20,9 @@ import ModalCargaMasiva, {
 import ModalCargaMasivaPreparacion, {
   descargarPlantillaPreparacion28,
 } from "@/components/ModalCargaMasivaPreparacion";
-import { ErrorApi, solicitarApi } from "@/servicios/api";
+import PanelReporteDiarioEquipos from "@/components/PanelReporteDiarioEquipos";
+import { suscribirEscaner } from "@/lib/escanerBus";
+import { abrirPdfEnPestanaApi, ErrorApi, solicitarApi } from "@/servicios/api";
 import type { Sucursal } from "@/tipos/dominio";
 import type { EquipoInventario } from "@/tipos/logistica";
 
@@ -75,7 +79,14 @@ export default function PaginaPreparaciones() {
   // Modal carga masiva e historial
   const [modalMasivo, setModalMasivo] = useState(false);
   const [modalPrep28, setModalPrep28] = useState(false);
+  const [modalReporteDiario, setModalReporteDiario] = useState(false);
   const [historialEquipo, setHistorialEquipo] = useState<EquipoInventario | null>(null);
+
+  useEffect(() => {
+    return suscribirEscaner((ev) => {
+      if (ev.serial) setBusqueda(ev.serial);
+    });
+  }, []);
   const [historialItems, setHistorialItems] = useState<HistorialEstadoItem[]>([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
 
@@ -231,6 +242,14 @@ export default function PaginaPreparaciones() {
           >
             <Download className="h-3.5 w-3.5" />
             Estados (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalReporteDiario(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#003566]/30 bg-[#EDF3FA] px-3 py-2 text-xs font-bold text-[#003566] hover:bg-[#003566] hover:text-white cursor-pointer"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Reporte Diario
           </button>
           <button
             type="button"
@@ -429,11 +448,24 @@ export default function PaginaPreparaciones() {
                           ))}
                         </select>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          title="Imprimir etiqueta térmica 40×30mm"
+                          onClick={() =>
+                            void abrirPdfEnPestanaApi(
+                              `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-[#003566] hover:bg-[#EDF3FA] cursor-pointer"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Etiqueta
+                        </button>
                         <button
                           type="button"
                           onClick={() => void abrirHistorial(eq)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                         >
                           <History className="h-3.5 w-3.5" />
                           Ver
@@ -517,6 +549,27 @@ export default function PaginaPreparaciones() {
           void cargarDatos();
         }}
       />
+
+      {/* Modal Reporte Diario de Equipos Recibidos y Preparados */}
+      {modalReporteDiario && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-black text-[#001D3D]">
+                Reporte Diario de Equipos Recibidos y Preparados
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalReporteDiario(false)}
+                className="rounded-lg p-1.5 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <PanelReporteDiarioEquipos sucursales={sucursales} />
+          </div>
+        </div>
+      )}
 
       {/* Modal Carga Masiva */}
       <ModalCargaMasiva

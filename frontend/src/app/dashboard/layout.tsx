@@ -41,6 +41,7 @@ import {
   X,
 } from "lucide-react";
 import BotonInstalarPWA from "@/components/BotonInstalarPWA";
+import EscanerGlobalTopbar from "@/components/EscanerGlobalTopbar";
 import CampanaAlertas from "@/components/CampanaAlertas";
 import LogoAlfa from "@/components/LogoAlfa";
 import ModalAperturaDiaria from "@/components/ModalAperturaDiaria";
@@ -865,6 +866,7 @@ export default function DisenoDashboard({
                 />
                 {syncReciente ? "Actualizado" : "En vivo"}
               </span>
+              <EscanerGlobalTopbar />
               <BotonInstalarPWA compacto />
               {usuario.sucursal && (
                 <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/80 border border-gray-200/80 text-[#000814] font-semibold">

@@ -3,7 +3,7 @@ import { notificarCambioLocal } from "@/lib/autoSync";
 import type { RolUsuario } from "@/tipos/dominio";
 
 const CLAVE_TOKEN = "Alfa_admin_token";
-const URL_BASE_API =
+export const URL_BASE_API =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
   process.env.NEXT_PUBLIC_URL_API_PYTHON?.replace(/\/+$/, "") ||
   "http://localhost:8000";
@@ -260,4 +260,10 @@ export function esInstrumentoLiquido(inst: {
     !n.includes("cxc") &&
     !n.includes("equipo como parte de pago")
   );
+}
+
+export function extraerMensajeError(err: unknown, fallback = "Ocurrió un error inesperado."): string {
+  if (err instanceof ErrorApi) return err.message;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }

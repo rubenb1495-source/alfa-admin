@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
 import { usarAutoRefresco } from "@/lib/autoSync";
+import { suscribirEscaner } from "@/lib/escanerBus";
 import {
   copiarTextoPortapapeles,
   formatearWhatsAppVenta,
@@ -157,6 +158,13 @@ export default function PaginaNuevaVentaPOS() {
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [equipoSel, setEquipoSel] = useState("");
   const [busquedaEquipo, setBusquedaEquipo] = useState("");
+  const [alertaQrNoListo, setAlertaQrNoListo] = useState<{
+    serial: string;
+    estado: string;
+    modelo: string;
+    sucursal: string;
+    mensaje: string;
+  } | null>(null);
   const [menuEquiposAbierto, setMenuEquiposAbierto] = useState(false);
   const contenedorSelectorEquiposRef = useRef<HTMLDivElement | null>(null);
   const [articuloSel, setArticuloSel] = useState("");
@@ -700,6 +708,49 @@ export default function PaginaNuevaVentaPOS() {
     if (!equipoSeleccionadoObj) return;
     agregarEquipoPorObj(equipoSeleccionadoObj);
   };
+
+  // Escucha global del Escáner QR Móvil -> PC para agregar equipos al carrito o mostrar alerta si no está LISTO
+  useEffect(() => {
+    return suscribirEscaner(async (ev) => {
+      const sn = (ev.serial || "").trim().toUpperCase();
+      if (!sn) return;
+      try {
+        const resp = await solicitarApi<{
+          encontrado: boolean;
+          puede_vender: boolean;
+          estado?: string;
+          mensaje?: string;
+          equipo?: EquipoInventario & { sucursal_nombre?: string };
+        }>(`/api/ventas/buscar-serial/${encodeURIComponent(sn)}`);
+        if (!resp.encontrado || !resp.equipo) {
+          setAlertaQrNoListo({
+            serial: sn,
+            estado: "NO ENCONTRADO",
+            modelo: "Serial no registrado",
+            sucursal: "—",
+            mensaje: resp.mensaje || `El serial ${sn} no existe en el inventario.`,
+          });
+          return;
+        }
+        if (!resp.puede_vender) {
+          setAlertaQrNoListo({
+            serial: resp.equipo.serial || sn,
+            estado: resp.estado || resp.equipo.estado || "NO DISPONIBLE",
+            modelo: resp.equipo.modelo || "Equipo",
+            sucursal: resp.equipo.ubicacion || resp.equipo.sucursal_nombre || "—",
+            mensaje:
+              resp.mensaje ||
+              `Este equipo está en estado ${resp.equipo.estado} y NO está disponible para la venta.`,
+          });
+          return;
+        }
+        const eqLocal = equiposListos.find((x) => x.id === resp.equipo!.id) || resp.equipo;
+        agregarEquipoPorObj(eqLocal);
+      } catch {
+        setBusquedaEquipo(sn);
+      }
+    });
+  }, [equiposListos]);
 
   const agregarArticulo = () => {
     const art = catalogo.find((a) => String(a.id) === articuloSel);
@@ -3329,6 +3380,46 @@ export default function PaginaNuevaVentaPOS() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Alerta superpuesta si el equipo escaneado por QR NO está LISTO para venta */}
+      {alertaQrNoListo && (
+        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-red-500 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-red-100 text-red-700 shrink-0">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-red-700">
+                  Equipo NO disponible para la venta
+                </h3>
+                <p className="text-xs font-mono font-bold text-[#001D3D]">
+                  {alertaQrNoListo.serial} · {alertaQrNoListo.modelo}
+                </p>
+                <p className="text-xs text-slate-600">
+                  Estado actual:{" "}
+                  <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-black">
+                    {alertaQrNoListo.estado}
+                  </span>{" "}
+                  · Sede: <strong>{alertaQrNoListo.sucursal}</strong>
+                </p>
+              </div>
+            </div>
+            <p className="text-sm text-slate-700 bg-red-50 border border-red-200 rounded-xl p-3">
+              {alertaQrNoListo.mensaje}
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAlertaQrNoListo(null)}
+                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
           </div>
         </div>
       )}

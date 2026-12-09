@@ -155,6 +155,16 @@ export interface EquipoInventario {
   costo_taller_usd?: number;
   costo_total_usd?: number;
   costo_acordado_usd?: number | null;
+  marca?: string;
+  procesador?: string;
+  ram_detectada?: string;
+  disco_detectado?: string;
+  observaciones_tecnico?: string;
+  serial_provisional?: boolean;
+  especificaciones_verificadas?: boolean;
+  version_etiqueta?: number;
+  etiqueta_impresa_en?: string | null;
+  incluye_cargador?: boolean;
 }
 
 export interface TrazabilidadEquipo {

@@ -359,8 +359,8 @@ def _ejecutar_recepcion_compra_atomica(
                 detail=f"Los siguientes seriales ya existen en el inventario: {dups}.",
             )
 
-    if datos.gastos_envio_venezuela_usd is not None:
-        compra.otros_gastos_usd = _d2(datos.gastos_envio_venezuela_usd)
+    if datos.gastos_envio_venezuela_usd is not None and _d2(datos.gastos_envio_venezuela_usd) > Decimal("0.00"):
+        compra.otros_gastos_usd = _d2(Decimal(compra.otros_gastos_usd or 0) + _d2(datos.gastos_envio_venezuela_usd))
 
     gastos_log = _d2(Decimal(compra.envio_usd or 0) + Decimal(compra.otros_gastos_usd or 0))
     costo_total_lote = _d2(Decimal(compra.monto_mercancia_usd or 0) + gastos_log)
@@ -573,9 +573,27 @@ def _ejecutar_recepcion_compra_atomica(
             )
 
         total_eq_compra = len(compra.equipos or []) + len(equipos_creados)
+        pendientes_transito = sum(
+            1 for e in (compra.equipos or []) if e.estado == EstadoEquipo.EN_TRANSITO.value
+        )
         estado_anterior = compra.estado
-        if datos.cerrar_compra:
+        if datos.cerrar_compra and pendientes_transito == 0:
             compra.estado = EstadoCompra.RECIBIDA.value
+            # Prorrateo final consolidado de flete/envío acumulado entre todos los equipos recibidos
+            todos_recibidos = [
+                e for e in (compra.equipos or []) if e.estado != EstadoEquipo.EN_TRANSITO.value
+            ] + equipos_creados
+            if todos_recibidos and gastos_log > Decimal("0.00"):
+                flete_final_u = _d2(gastos_log / Decimal(len(todos_recibidos)))
+                for eq_r in todos_recibidos:
+                    eq_r.costo_flete_usd = flete_final_u
+                    eq_r.primer_costo_usd = _d2(Decimal(eq_r.costo_compra_usd or 0) + flete_final_u)
+                    eq_r.costo_final_usd = _d2(
+                        Decimal(eq_r.primer_costo_usd or 0)
+                        + Decimal(eq_r.costo_taller_usd or 0)
+                        + Decimal(eq_r.costo_componentes_usd or 0)
+                        + Decimal(eq_r.comision_preparacion_usd or 0)
+                    )
         else:
             compra.estado = EstadoCompra.RECIBIDA_PARCIAL.value
 
