@@ -722,3 +722,36 @@ export function formatearWhatsAppCierreDiario(
 
   return lineas.join("\n");
 }
+
+function formatearFechaLatamTasas(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  if (!m) return iso || "";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Mensaje matutino oficial de tasas para el equipo (incluye etiqueta de próximo día hábil en fines de semana).
+ */
+export function formatearWhatsAppTasasMatutinas(tasa: {
+  fecha: string;
+  tasa_bcv: number | null;
+  tasa_usdt: number | null;
+  recargo_porcentaje: number | null;
+  brecha_porcentaje?: number | null;
+  etiqueta_vigencia_bcv?: string | null;
+}): string {
+  const bcvTxt = tasa.tasa_bcv ? formatearBs(tasa.tasa_bcv) : "Pendiente";
+  const vigenciaTxt = tasa.etiqueta_vigencia_bcv ? ` (${tasa.etiqueta_vigencia_bcv})` : "";
+  const usdtTxt = tasa.tasa_usdt ? formatearBs(tasa.tasa_usdt) : "Pendiente";
+  const recargoTxt =
+    tasa.recargo_porcentaje !== null && tasa.recargo_porcentaje !== undefined
+      ? `${tasa.recargo_porcentaje.toFixed(2)}%`
+      : "—";
+  return [
+    "☀️ *TASAS DEL DÍA · ALFA IMPORTACIONES*",
+    `📅 Fecha operación: *${formatearFechaLatamTasas(tasa.fecha)}*`,
+    `💱 *Tasa BCV:* ${bcvTxt}${vigenciaTxt}`,
+    `💵 *Tasa USDT:* ${usdtTxt}`,
+    `📈 *Recargo del día:* ${recargoTxt}`,
+  ].join("\n");
+}

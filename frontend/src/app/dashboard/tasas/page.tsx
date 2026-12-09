@@ -6,12 +6,17 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
+  Copy,
   Save,
   TrendingUp,
 } from "lucide-react";
 import { usarSesion } from "@/contexto/SesionContexto";
 import { usarAutoRefresco } from "@/lib/autoSync";
 import { usePermisos } from "@/lib/permisos";
+import {
+  copiarTextoPortapapeles,
+  formatearWhatsAppTasasMatutinas,
+} from "@/lib/whatsapp";
 import {
   ErrorApi,
   formatearBs,
@@ -124,14 +129,29 @@ export default function PaginaTasas() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-black text-slate-900">
-          Tasas Diarias y Diferencial Cambiario
-        </h2>
-        <p className="text-sm text-slate-500">
-          Las tasas de fechas pasadas son inmutables para preservar el historial
-          financiero.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-black text-slate-900">
+            Tasas Diarias y Diferencial Cambiario
+          </h2>
+          <p className="text-sm text-slate-500">
+            Las tasas de fechas pasadas son inmutables para preservar el historial
+            financiero.
+          </p>
+        </div>
+        {tasaHoy && (
+          <button
+            type="button"
+            onClick={async () => {
+              await copiarTextoPortapapeles(formatearWhatsAppTasasMatutinas(tasaHoy));
+              setMensajeExito("Mensaje matutino de tasas copiado para WhatsApp.");
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Copiar Tasa del Día (WhatsApp)
+          </button>
+        )}
       </div>
 
       {/* Alerta si falta la tasa de hoy */}
