@@ -754,16 +754,29 @@ export default function PaginaInventario() {
                           )}
                           <button
                             type="button"
-                            title="Imprimir etiqueta térmica 50×30mm horizontal con QR y Code128"
+                            title="Etiqueta de Recepción 50×30mm (solo Modelo + Serial + QR, sin RAM/Disco)"
                             onClick={() =>
                               void abrirPdfEnPestanaApi(
-                                `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica`
+                                `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica&tipo=recepcion`
                               )
                             }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-[#EDF3FA] hover:text-[#003566] text-xs font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-bold cursor-pointer"
                           >
                             <Printer className="w-3 h-3" />
-                            Etiqueta
+                            Recep.
+                          </button>
+                          <button
+                            type="button"
+                            title="Etiqueta Final 50×30mm (Modelo + Procesador + RAM + Disco + QR)"
+                            onClick={() =>
+                              void abrirPdfEnPestanaApi(
+                                `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica&tipo=final`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#003566]/30 bg-white text-[#003566] hover:bg-[#003566] hover:text-white text-xs font-bold cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" />
+                            Final
                           </button>
                           <button
                             type="button"

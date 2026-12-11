@@ -286,12 +286,6 @@ export default function PaginaGestionFiscal() {
                   placeholder="Buscar por comprobante, proveedor o RIF..."
                   className="w-full max-w-sm rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
-                <Link
-                  href="/dashboard/administracion?tab=fiscal"
-                  className="rounded-xl bg-[#003566] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#001D3D]"
-                >
-                  Emitir / Gestionar Retenciones →
-                </Link>
               </div>
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                 <table className="w-full text-left text-xs tabular-nums">

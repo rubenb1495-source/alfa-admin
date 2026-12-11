@@ -460,16 +460,29 @@ export default function PaginaPreparaciones() {
                       <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
                         <button
                           type="button"
-                          title="Imprimir etiqueta térmica 50×30mm horizontal"
+                          title="Etiqueta de Recepción 50×30mm (Modelo + Serial + QR)"
                           onClick={() =>
                             void abrirPdfEnPestanaApi(
-                              `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica`
+                              `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica&tipo=recepcion`
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-[#003566] hover:bg-[#EDF3FA] cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          Etiqueta
+                          Recep.
+                        </button>
+                        <button
+                          type="button"
+                          title="Etiqueta Final 50×30mm (Modelo + CPU + RAM + Disco + QR)"
+                          onClick={() =>
+                            void abrirPdfEnPestanaApi(
+                              `/api/inventario/equipos/${eq.id}/etiqueta-pdf?formato=termica&tipo=final`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#003566]/30 px-2 py-1 text-xs font-semibold text-[#003566] hover:bg-[#EDF3FA] cursor-pointer"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Final
                         </button>
                         <button
                           type="button"

@@ -264,9 +264,6 @@ export default function PaginaGestionContable() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 text-xs tabular-nums">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black text-[#001D3D]">Estado de Resultados ({desde} al {hasta})</h3>
-                <Link href="/dashboard/administracion" className="font-bold text-[#003566] hover:underline">
-                  Ver P&L Detallado →
-                </Link>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 p-3">

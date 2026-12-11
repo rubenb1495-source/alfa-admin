@@ -294,6 +294,7 @@ class FichaTecnicaEquipoEntrada(BaseModel):
     serial: str | None = Field(default=None, max_length=100)
     marca: str | None = Field(default=None, max_length=80)
     modelo: str | None = Field(default=None, max_length=150)
+    confirmar_cambio_modelo: bool = False
     procesador: str | None = Field(default=None, max_length=120)
     ram: str | None = Field(default=None, max_length=80)
     ram_detectada: str | None = Field(default=None, max_length=80)
@@ -306,6 +307,142 @@ class FichaTecnicaEquipoEntrada(BaseModel):
     observaciones: str | None = Field(default=None, max_length=1000)
     especificaciones_verificadas: bool | None = None
     forzar_listo_provisional: bool = False
+
+
+_MODELOS_GENERICOS_VACIOS: set[str] = {
+    "",
+    "equipo",
+    "laptop",
+    "pc",
+    "sin modelo",
+    "generico",
+    "genérico",
+    "n/a",
+    "por verificar",
+}
+
+
+def _es_modelo_vacio_o_generico(valor: str | None) -> bool:
+    return (valor or "").strip().lower() in _MODELOS_GENERICOS_VACIOS
+
+
+@enrutador.get("/inventario/equipos/diagnostico-modelos")
+def diagnosticar_modelos_alterados(
+    buscar: str | None = Query(default=None),
+    usuario_actual: Usuario = Depends(requerir_roles(RolUsuario.DIRECCION)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, Any]:
+    """Diagnóstico de solo lectura (solo DIRECCION) para detectar equipos cuyo modelo actual
+    difiere de compra_recepcion_unidades o que registraron cambios de modelo en auditoría."""
+    from sqlalchemy import inspect as _sa_inspect, text as _sa_text
+    from app.modelos_admin import AuditLog as AuditoriaSistema
+
+    discrepancias: list[dict[str, Any]] = []
+    revisados_cru = 0
+    tiene_tabla_cru = False
+
+    try:
+        insp = _sa_inspect(bd.get_bind())
+        if insp.has_table("compra_recepcion_unidades"):
+            tiene_tabla_cru = True
+            cols_cru = {c["name"] for c in insp.get_columns("compra_recepcion_unidades")}
+            col_mod_esp = (
+                "modelo_esperado"
+                if "modelo_esperado" in cols_cru
+                else ("modelo" if "modelo" in cols_cru else None)
+            )
+            if col_mod_esp:
+                col_eq_id = "equipo_id" if "equipo_id" in cols_cru else "NULL"
+                col_sn = "serial" if "serial" in cols_cru else "''"
+                col_cmp = "compra_id" if "compra_id" in cols_cru else "NULL"
+                filas_cru = bd.execute(
+                    _sa_text(
+                        f"SELECT {col_eq_id} AS eq_id, {col_sn} AS sn, {col_mod_esp} AS mod_esp, {col_cmp} AS cmp_id "
+                        "FROM compra_recepcion_unidades"
+                    )
+                ).fetchall()
+                for row in filas_cru:
+                    mod_esp = str(row.mod_esp or "").strip()
+                    if not mod_esp:
+                        continue
+                    revisados_cru += 1
+                    eq: Equipo | None = None
+                    if row.eq_id:
+                        eq = bd.query(Equipo).filter(Equipo.id == int(row.eq_id)).first()
+                    if eq is None and row.sn:
+                        eq = bd.query(Equipo).filter(Equipo.serial == str(row.sn).strip().upper()).first()
+                    if eq is None:
+                        continue
+                    mod_act = (eq.modelo or "").strip()
+                    if mod_act.lower() != mod_esp.lower():
+                        if buscar and buscar.strip():
+                            q = buscar.strip().lower()
+                            if q not in mod_esp.lower() and q not in mod_act.lower() and q not in (eq.serial or "").lower():
+                                continue
+                        discrepancias.append(
+                            {
+                                "equipo_id": eq.id,
+                                "serial": eq.serial,
+                                "compra_id": eq.compra_id or row.cmp_id,
+                                "modelo_esperado": mod_esp,
+                                "modelo_actual": mod_act,
+                                "marca_actual": eq.marca or "",
+                                "estado": eq.estado,
+                                "sugerencia": f"Restaurar modelo a '{mod_esp}'",
+                            }
+                        )
+    except Exception:
+        pass
+
+    eventos_cambio: list[dict[str, Any]] = []
+    try:
+        logs = (
+            bd.query(AuditoriaSistema)
+            .filter(
+                AuditoriaSistema.accion.in_(
+                    ["CAMBIO_MODELO_EQUIPO", "ACTUALIZAR_FICHA_TECNICA", "CORRECCION_SERIAL_Y_FICHA"]
+                )
+            )
+            .order_by(AuditoriaSistema.id.desc())
+            .limit(300)
+            .all()
+        )
+        for lg in logs:
+            det_ant = lg.detalle_anterior or {}
+            det_nvo = lg.detalle_nuevo or {}
+            if not isinstance(det_ant, dict) or not isinstance(det_nvo, dict):
+                continue
+            m_ant = str(det_ant.get("modelo_anterior") or det_ant.get("modelo") or "").strip()
+            m_nvo = str(det_nvo.get("modelo_nuevo") or det_nvo.get("modelo") or "").strip()
+            if m_ant and m_nvo and m_ant.lower() != m_nvo.lower():
+                sn_ev = str(det_nvo.get("serial") or det_ant.get("serial") or "")
+                if buscar and buscar.strip():
+                    q = buscar.strip().lower()
+                    if q not in m_ant.lower() and q not in m_nvo.lower() and q not in sn_ev.lower():
+                        continue
+                eventos_cambio.append(
+                    {
+                        "auditoria_id": lg.id,
+                        "fecha": lg.fecha_hora.isoformat() if lg.fecha_hora else None,
+                        "accion": lg.accion,
+                        "equipo_id": lg.entidad_id,
+                        "serial": sn_ev,
+                        "modelo_anterior": m_ant,
+                        "modelo_nuevo": m_nvo,
+                        "usuario_id": lg.usuario_id,
+                    }
+                )
+    except Exception:
+        pass
+
+    return {
+        "tiene_tabla_compra_recepcion_unidades": tiene_tabla_cru,
+        "revisados_compra_recepcion_unidades": revisados_cru,
+        "total_discrepancias": len(discrepancias),
+        "discrepancias": discrepancias,
+        "total_eventos_cambio_modelo": len(eventos_cambio),
+        "eventos_cambio_modelo": eventos_cambio[:100],
+    }
 
 
 @enrutador.post("/compras/{compra_id}/recepcion-confirmar", status_code=status.HTTP_201_CREATED)
@@ -378,10 +515,28 @@ def actualizar_ficha_tecnica_equipo(
             if not serial_nuevo.startswith("PROV-"):
                 equipo.serial_provisional = False
 
+    marca_anterior = (equipo.marca or "").strip()
+    modelo_anterior = (equipo.modelo or "").strip()
+    modelo_o_marca_cambio = False
+
     if datos.marca is not None:
-        equipo.marca = datos.marca.strip()
+        marca_nueva = datos.marca.strip()
+        if not marca_anterior:
+            if marca_nueva:
+                equipo.marca = marca_nueva
+        elif marca_nueva and marca_nueva != marca_anterior and datos.confirmar_cambio_modelo:
+            equipo.marca = marca_nueva
+            modelo_o_marca_cambio = True
+        # Si ya tenía marca y NO se envió confirmar_cambio_modelo=True, se conserva intacta
+
     if datos.modelo is not None and datos.modelo.strip():
-        equipo.modelo = datos.modelo.strip()
+        modelo_nuevo = datos.modelo.strip()
+        if _es_modelo_vacio_o_generico(modelo_anterior):
+            equipo.modelo = modelo_nuevo
+        elif modelo_nuevo != modelo_anterior and datos.confirmar_cambio_modelo:
+            equipo.modelo = modelo_nuevo
+            modelo_o_marca_cambio = True
+        # Si ya tenía modelo real (ej. Lenovo T495) y NO se envió confirmar_cambio_modelo=True, se conserva intacto
     if datos.procesador is not None:
         equipo.procesador = datos.procesador.strip()
 
@@ -443,6 +598,26 @@ def actualizar_ficha_tecnica_equipo(
         detalle_nuevo["serial_anterior"] = serial_anterior
         detalle_nuevo["serial_nuevo"] = equipo.serial
 
+    if modelo_o_marca_cambio:
+        _registrar_auditoria_ext(
+            bd,
+            usuario=usuario_actual,
+            modulo="INVENTARIO_EQUIPOS",
+            accion="CAMBIO_MODELO_EQUIPO",
+            entidad_id=str(equipo.id),
+            detalle_anterior={
+                "serial": serial_anterior,
+                "marca_anterior": marca_anterior,
+                "modelo_anterior": modelo_anterior,
+            },
+            detalle_nuevo={
+                "serial": equipo.serial,
+                "marca_nueva": equipo.marca,
+                "modelo_nuevo": equipo.modelo,
+                "usuario_id": usuario_actual.id,
+            },
+        )
+
     _registrar_auditoria_ext(
         bd,
         usuario=usuario_actual,
@@ -463,6 +638,7 @@ def actualizar_ficha_tecnica_equipo(
 @enrutador.get("/inventario/equipos/etiquetas-lote-pdf")
 def obtener_etiquetas_pdf_en_serie(
     formato: Literal["termica", "carta"] = Query(default="termica"),
+    tipo: Literal["auto", "recepcion", "final"] = Query(default="auto"),
     ids: str = Query(default=""),
     modelo: str = Query(default=""),
     compra_id: int | None = Query(default=None),
@@ -508,14 +684,15 @@ def obtener_etiquetas_pdf_en_serie(
     bd.commit()
 
     datos_lote = [_datos_etiqueta_desde_equipo(eq) for eq in equipos]
-    pdf_bytes = generar_etiquetas_pdf(datos_lote, formato=formato)
-    nombre_archivo = f"etiquetas-serie-{len(equipos)}uds-{formato}.pdf"
+    pdf_bytes = generar_etiquetas_pdf(datos_lote, formato=formato, tipo=tipo)
+    nombre_archivo = f"etiquetas-serie-{len(equipos)}uds-{tipo}-{formato}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{nombre_archivo}"',
             "X-Etiquetas-Total": str(len(equipos)),
+            "X-Etiqueta-Tipo": tipo,
         },
     )
 
@@ -524,10 +701,11 @@ def obtener_etiquetas_pdf_en_serie(
 def obtener_etiqueta_pdf_equipo(
     id_o_serial: str,
     formato: Literal["termica", "carta"] = Query(default="termica"),
+    tipo: Literal["auto", "recepcion", "final"] = Query(default="auto"),
     usuario_actual: Usuario = Depends(requerir_roles(*ROLES_ETIQUETA_PDF)),
     bd: Session = Depends(obtener_bd),
 ) -> Response:
-    """Genera o reimprime la etiqueta PDF (Code128 + QR) del equipo por su serial."""
+    """Genera o reimprime la etiqueta PDF (QR + specs) del equipo por su serial (tipo: recepcion | final | auto)."""
     from app.servicios.etiquetas_pdf import generar_etiquetas_pdf
 
     equipo = _buscar_equipo_por_id_o_serial(bd, id_o_serial)
@@ -539,14 +717,19 @@ def obtener_etiqueta_pdf_equipo(
     bd.commit()
     bd.refresh(equipo)
 
-    pdf_bytes = generar_etiquetas_pdf([_datos_etiqueta_desde_equipo(equipo)], formato=formato)
-    nombre_archivo = f"etiqueta-{equipo.serial}-v{equipo.version_etiqueta}-{formato}.pdf"
+    pdf_bytes = generar_etiquetas_pdf(
+        [_datos_etiqueta_desde_equipo(equipo)],
+        formato=formato,
+        tipo=tipo,
+    )
+    nombre_archivo = f"etiqueta-{equipo.serial}-{tipo}-v{equipo.version_etiqueta}-{formato}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{nombre_archivo}"',
             "X-Etiqueta-Version": str(equipo.version_etiqueta),
+            "X-Etiqueta-Tipo": tipo,
         },
     )
 
@@ -600,10 +783,11 @@ def obtener_etiqueta_pdf_articulo_sku(
 def obtener_etiquetas_pdf_lote_compra(
     compra_id: int,
     formato: Literal["termica", "carta"] = Query(default="termica"),
+    tipo: Literal["auto", "recepcion", "final"] = Query(default="recepcion"),
     usuario_actual: Usuario = Depends(requerir_roles(*ROLES_ETIQUETA_PDF)),
     bd: Session = Depends(obtener_bd),
 ) -> Response:
-    """Genera en lote el PDF de etiquetas (térmica o carta) para todos los equipos recibidos en la compra."""
+    """Genera en lote el PDF de etiquetas (térmica o carta, tipo recepcion|final) para todos los equipos recibidos en la compra."""
     from app.servicios.etiquetas_pdf import generar_etiquetas_pdf
 
     compra = bd.query(Compra).filter(Compra.id == compra_id).first()
@@ -633,12 +817,15 @@ def obtener_etiquetas_pdf_lote_compra(
     bd.commit()
 
     datos_lote = [_datos_etiqueta_desde_equipo(eq) for eq in equipos]
-    pdf_bytes = generar_etiquetas_pdf(datos_lote, formato=formato)
-    nombre_archivo = f"etiquetas-{compra.numero_compra}-{formato}.pdf"
+    pdf_bytes = generar_etiquetas_pdf(datos_lote, formato=formato, tipo=tipo)
+    nombre_archivo = f"etiquetas-{compra.numero_compra}-{tipo}-{formato}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{nombre_archivo}"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{nombre_archivo}"',
+            "X-Etiqueta-Tipo": tipo,
+        },
     )
 
 
