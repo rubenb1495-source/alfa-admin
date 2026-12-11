@@ -592,7 +592,7 @@ export default function PaginaTraslados() {
                       </button>
                       <button
                         type="button"
-                        title="Imprimir etiquetas en serie (40×30mm NIIMBOT B1) de todos los equipos de este traslado"
+                        title="Imprimir etiquetas en serie (50×30mm horizontal NIIMBOT B1) de todos los equipos de este traslado"
                         onClick={() =>
                           void abrirPdfEnPestanaApi(
                             `/api/logistica/traslados/${t.id}/etiquetas-pdf?formato=termica`
@@ -601,7 +601,7 @@ export default function PaginaTraslados() {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#003566]/30 bg-[#EDF3FA] hover:bg-[#003566] hover:text-white text-[#003566] text-xs font-bold cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
-                        Etiquetas 40×30
+                        Etiquetas 50×30
                       </button>
                       <button
                         type="button"

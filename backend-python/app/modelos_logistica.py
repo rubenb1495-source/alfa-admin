@@ -497,3 +497,63 @@ class AuditoriaInventarioDetalle(Base):
     sucursal = relationship("Sucursal")
     equipo = relationship("Equipo")
     articulo = relationship("CatalogoArticulo")
+
+
+class OrigenComponenteDanado(str, Enum):
+    GARANTIA = "GARANTIA"
+    TALLER_PREPARACION = "TALLER_PREPARACION"
+    STOCK_DANADO = "STOCK_DANADO"
+
+
+class EstadoComponenteDanado(str, Enum):
+    PENDIENTE_REVISION = "PENDIENTE_REVISION"
+    RECLAMO_PROVEEDOR = "RECLAMO_PROVEEDOR"
+    PARA_REPUESTO = "PARA_REPUESTO"
+    DESECHO_MERMA = "DESECHO_MERMA"
+    RESUELTO_PROVEEDOR = "RESUELTO_PROVEEDOR"
+
+
+class ComponenteDanado(Base):
+    """Cementerio / Cuarentena de componentes y accesorios dañados o cambiados por falla."""
+
+    __tablename__ = "componentes_danados"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    articulo_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalogo_articulos.id"), index=True, nullable=True
+    )
+    descripcion: Mapped[str] = mapped_column(String(255), nullable=False)
+    sku: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    sucursal_id: Mapped[int] = mapped_column(ForeignKey("sucursales.id"), index=True, nullable=False)
+    cantidad: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    origen: Mapped[str] = mapped_column(
+        String(30), default=OrigenComponenteDanado.STOCK_DANADO.value, nullable=False, index=True
+    )
+    estado: Mapped[str] = mapped_column(
+        String(30), default=EstadoComponenteDanado.PENDIENTE_REVISION.value, nullable=False, index=True
+    )
+    motivo_falla: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    observacion_resolucion: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    equipo_id: Mapped[int | None] = mapped_column(ForeignKey("equipos.id"), index=True, nullable=True)
+    serial_equipo: Mapped[str] = mapped_column(String(100), default="", nullable=False, index=True)
+    devolucion_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devoluciones_garantias.id"), index=True, nullable=True
+    )
+    documento_ref: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    descontado_stock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    costo_unitario_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
+    costo_total_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
+    registrado_por_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
+    actualizado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    fecha_registro: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    articulo = relationship("CatalogoArticulo")
+    sucursal = relationship("Sucursal")
+    equipo = relationship("Equipo")
+    registrado_por = relationship("Usuario", foreign_keys=[registrado_por_id])
+    actualizado_por = relationship("Usuario", foreign_keys=[actualizado_por_id])

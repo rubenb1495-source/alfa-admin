@@ -1,6 +1,6 @@
 ﻿"""Generador de Etiquetas PDF por Serial (Code128 + QR) para ALFA IMPORTACIONES.
 Formatos soportados:
-- termica: etiqueta adhesiva estándar 80x50mm (1 etiqueta por página)
+- termica: etiqueta adhesiva térmica 50x30mm horizontal (1 etiqueta por página)
 - carta: hoja tamaño carta (Letter) con cuadrícula recortable/autoadhesiva de 2x4 (8 etiquetas por página)
 """
 from __future__ import annotations
@@ -176,10 +176,10 @@ def _dibujar_etiqueta(
     c.setFont("Helvetica", 6.0)
     c.setFillColor(COLOR_GRIS_TEXTO)
 
-    if verificado:
-        cpu_txt = procesador or "CPU n/d"
-        ram_txt = ram or "RAM n/d"
-        ssd_txt = disco or "Disco n/d"
+    if verificado or procesador or ram or disco or config:
+        cpu_txt = procesador or "CPU por verificar"
+        ram_txt = ram or "—"
+        ssd_txt = disco or "—"
         if not procesador and not ram and not disco and config:
             c.drawString(info_x, line_y, _truncar(config, info_max_chars + 4))
         else:
@@ -218,15 +218,15 @@ def _dibujar_etiqueta(
     c.restoreState()
 
 
-def _dibujar_etiqueta_40x30(
+def _dibujar_etiqueta_50x30(
     c: canvas.Canvas,
     w: float,
     h: float,
     datos: dict[str, Any],
     nombre_tienda: str = "TEKIO",
 ) -> None:
-    """Layout compacto de alta nitidez para rollo térmico adhesivo 40x30mm."""
-    pad = 1.1 * mm
+    """Layout horizontal de alta nitidez para rollo térmico adhesivo 50x30mm."""
+    pad = 1.4 * mm
     serial = str(datos.get("serial") or "").strip().upper()
     verificado = bool(datos.get("especificaciones_verificadas"))
     provisional = bool(datos.get("serial_provisional"))
@@ -241,14 +241,14 @@ def _dibujar_etiqueta_40x30(
 
     c.saveState()
 
-    # Franja superior compacta (3.8mm)
-    header_h = 3.8 * mm
+    # Franja superior compacta (4.0mm)
+    header_h = 4.0 * mm
     c.setFillColor(colors.black)
-    c.rect(0.6 * mm, h - header_h - 0.6 * mm, w - 1.2 * mm, header_h, stroke=0, fill=1)
+    c.rect(0.8 * mm, h - header_h - 0.6 * mm, w - 1.6 * mm, header_h, stroke=0, fill=1)
 
     c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 5.8)
-    c.drawString(pad + 0.3 * mm, h - header_h + 0.5 * mm, f"{_truncar(nombre_tienda, 10)} v{version}")
+    c.setFont("Helvetica-Bold", 6.2)
+    c.drawString(pad + 0.3 * mm, h - header_h + 0.6 * mm, f"{_truncar(nombre_tienda, 14)} v{version}")
 
     if provisional:
         badge_txt = "PROVISIONAL"
@@ -257,13 +257,13 @@ def _dibujar_etiqueta_40x30(
     elif verificado:
         badge_txt = "VERIFICADO"
     else:
-        badge_txt = "POR VERIF."
+        badge_txt = "POR VERIFICAR"
 
-    c.setFont("Helvetica-Bold", 5.2)
-    c.drawRightString(w - pad - 0.3 * mm, h - header_h + 0.6 * mm, badge_txt)
+    c.setFont("Helvetica-Bold", 5.6)
+    c.drawRightString(w - pad - 0.3 * mm, h - header_h + 0.7 * mm, badge_txt)
 
-    # QR en la derecha (13.8x13.8mm) para escaneo rápido desde móvil
-    qr_size = 13.8 * mm
+    # QR en la derecha (14.6x14.6mm) para escaneo rápido desde móvil
+    qr_size = 14.6 * mm
     qr_x = w - pad - qr_size
     qr_y = 8.4 * mm
     try:
@@ -286,35 +286,46 @@ def _dibujar_etiqueta_40x30(
     except Exception:
         pass
 
-    # Bloque de texto a la izquierda del QR
+    # Bloque de texto a la izquierda del QR (~31mm de ancho útil)
     top_y = h - header_h - 1.4 * mm
     c.setFillColor(colors.black)
-    serial_font = 7.4 if len(serial) <= 12 else (6.4 if len(serial) <= 16 else 5.5)
+    serial_font = 8.5 if len(serial) <= 13 else (7.3 if len(serial) <= 17 else 6.2)
     c.setFont("Helvetica-Bold", serial_font)
-    c.drawString(pad, top_y - 2.3 * mm, _truncar(serial or "SIN SERIAL", 20))
+    c.drawString(pad, top_y - 2.6 * mm, _truncar(serial or "SIN SERIAL", 24))
 
-    c.setFont("Helvetica-Bold", 5.2)
+    c.setFont("Helvetica-Bold", 6.0)
     titulo_eq = f"{marca} {modelo}".strip() or "Equipo"
-    c.drawString(pad, top_y - 5.2 * mm, _truncar(titulo_eq, 22))
+    c.drawString(pad, top_y - 5.6 * mm, _truncar(titulo_eq, 27))
 
-    c.setFont("Helvetica", 4.6)
-    if verificado:
-        linea1 = procesador or config or "Specs OK"
-        linea2 = " · ".join(p for p in [ram, disco] if p) or "Verificado"
+    # Siempre mostrar Procesador y RAM/Disco si existen (aunque aún falte verificar)
+    c.setFont("Helvetica-Bold", 5.2)
+    if procesador:
+        linea1 = f"CPU: {procesador}"
+    elif config:
+        linea1 = config
     else:
-        linea1 = "Specs: [Por verificar]"
-        linea2 = "Escanear en preparacion"
-    c.drawString(pad, top_y - 7.8 * mm, _truncar(linea1, 24))
-    c.drawString(pad, top_y - 10.2 * mm, _truncar(linea2, 24))
+        linea1 = "CPU: [Por verificar]"
 
-    # Código de barras Code128 en toda la franja inferior (37.6mm x 5.8mm)
+    c.drawString(pad, top_y - 8.4 * mm, _truncar(linea1, 29))
+
+    c.setFont("Helvetica", 4.9)
+    specs_mem = " · ".join(p for p in [ram, disco] if p)
+    if specs_mem:
+        linea2 = specs_mem
+    elif verificado:
+        linea2 = "Verificado"
+    else:
+        linea2 = "Escanear en preparacion"
+    c.drawString(pad, top_y - 11.0 * mm, _truncar(linea2, 30))
+
+    # Código de barras Code128 en toda la franja inferior (47.2mm x 5.8mm)
     bc_y = 1.4 * mm
     bc_max_w = w - 2 * pad
     try:
-        bar_w = 0.22 * mm if len(serial) <= 12 else 0.17 * mm
+        bar_w = 0.25 * mm if len(serial) <= 14 else 0.19 * mm
         bc = code128.Code128(
             serial or "SIN-SERIAL",
-            barHeight=5.6 * mm,
+            barHeight=5.8 * mm,
             barWidth=bar_w,
             quiet=False,
         )
@@ -367,13 +378,13 @@ def generar_etiquetas_pdf(
         c.save()
         return buf.getvalue()
 
-    # Formato térmica adhesiva 40x30mm (1 etiqueta por página)
-    et_w, et_h = 40 * mm, 30 * mm
+    # Formato térmica adhesiva 50x30mm horizontal (1 etiqueta por página)
+    et_w, et_h = 50 * mm, 30 * mm
     c = canvas.Canvas(buf, pagesize=(et_w, et_h))
     for idx, eq_d in enumerate(equipos_datos):
         if idx > 0:
             c.showPage()
-        _dibujar_etiqueta_40x30(
+        _dibujar_etiqueta_50x30(
             c,
             et_w,
             et_h,

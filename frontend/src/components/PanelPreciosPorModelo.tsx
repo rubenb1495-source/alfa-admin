@@ -41,6 +41,7 @@ interface GrupoPrecioEquipo {
 interface Props {
   sucursales: Sucursal[];
   verCostos: boolean;
+  soloLectura?: boolean;
   alActualizar?: () => void;
 }
 
@@ -56,6 +57,7 @@ const ESTADOS_ACTIVOS = [
 export default function PanelPreciosPorModelo({
   sucursales,
   verCostos,
+  soloLectura = false,
   alActualizar,
 }: Props) {
   const [grupos, setGrupos] = useState<GrupoPrecioEquipo[]>([]);
@@ -451,9 +453,11 @@ export default function PanelPreciosPorModelo({
                     <th className="px-4 py-3 text-right">Costo Prom.</th>
                   )}
                   <th className="px-4 py-3 text-right">Precio Actual</th>
-                  <th className="px-4 py-3 text-right w-[290px]">
-                    Nuevo Precio Promo (USD)
-                  </th>
+                  {!soloLectura && (
+                    <th className="px-4 py-3 text-right w-[290px]">
+                      Nuevo Precio Promo (USD)
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -568,65 +572,67 @@ export default function PanelPreciosPorModelo({
                         )}
                       </td>
 
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-2">
-                          <div className="relative w-28">
-                            <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={borrador}
-                              onChange={(e) =>
-                                setBorradores((prev) => ({
-                                  ...prev,
-                                  [g.clave]: e.target.value,
-                                }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && tieneBorradorValido) {
-                                  e.preventDefault();
-                                  void aplicarPrecioGrupo(g);
+                      {!soloLectura && (
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-2">
+                            <div className="relative w-28">
+                              <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={borrador}
+                                onChange={(e) =>
+                                  setBorradores((prev) => ({
+                                    ...prev,
+                                    [g.clave]: e.target.value,
+                                  }))
                                 }
-                              }}
-                              placeholder={
-                                g.precio_uniforme_usd !== null
-                                  ? String(g.precio_uniforme_usd)
-                                  : "0.00"
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && tieneBorradorValido) {
+                                    e.preventDefault();
+                                    void aplicarPrecioGrupo(g);
+                                  }
+                                }}
+                                placeholder={
+                                  g.precio_uniforme_usd !== null
+                                    ? String(g.precio_uniforme_usd)
+                                    : "0.00"
+                                }
+                                className="w-full pl-7 pr-2 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-right text-[#001D3D]"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={
+                                !tieneBorradorValido ||
+                                cantObjetivo === 0 ||
+                                guardandoClave === g.clave ||
+                                guardandoTodos
                               }
-                              className="w-full pl-7 pr-2 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-right text-[#001D3D]"
-                            />
+                              onClick={() => void aplicarPrecioGrupo(g)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              {guardandoClave === g.clave
+                                ? "..."
+                                : `Aplicar (${cantObjetivo})`}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={
-                              !tieneBorradorValido ||
-                              cantObjetivo === 0 ||
-                              guardandoClave === g.clave ||
-                              guardandoTodos
-                            }
-                            onClick={() => void aplicarPrecioGrupo(g)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
-                          >
-                            <Save className="w-3.5 h-3.5" />
-                            {guardandoClave === g.clave
-                              ? "..."
-                              : `Aplicar (${cantObjetivo})`}
-                          </button>
-                        </div>
-                        {margenEst !== null && (
-                          <p
-                            className={`text-[11px] font-bold text-right mt-1 ${
-                              margenEst >= 0
-                                ? "text-emerald-700"
-                                : "text-red-600"
-                            }`}
-                          >
-                            Margen est.: {margenEst >= 0 ? "+" : ""}
-                            {formatearUsd(margenEst)}
-                          </p>
-                        )}
-                      </td>
+                          {margenEst !== null && (
+                            <p
+                              className={`text-[11px] font-bold text-right mt-1 ${
+                                margenEst >= 0
+                                  ? "text-emerald-700"
+                                  : "text-red-600"
+                              }`}
+                            >
+                              Margen est.: {margenEst >= 0 ? "+" : ""}
+                              {formatearUsd(margenEst)}
+                            </p>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

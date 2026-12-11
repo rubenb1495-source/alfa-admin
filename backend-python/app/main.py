@@ -16,7 +16,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_extendidas, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, componentes_danados, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_extendidas, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -795,6 +795,7 @@ app.include_router(tasas.enrutador)
 app.include_router(catalogo.enrutador)
 app.include_router(catalogo.enrutador_sku_componentes)
 app.include_router(logistica.enrutador)
+app.include_router(componentes_danados.enrutador)
 app.include_router(recepcion_compras.enrutador)
 app.include_router(logistica_avanzada.enrutador)
 app.include_router(auditoria_inventario.enrutador)
@@ -821,5 +822,5 @@ app.include_router(apertura.enrutador)
 app.include_router(contabilidad.enrutador)
 app.include_router(cierre_diario.enrutador)
 app.include_router(operaciones.enrutador)
-app.include_router(operaciones_rapidas.enrutador)
 app.include_router(operaciones_extendidas.enrutador)
+app.include_router(operaciones_rapidas.enrutador)

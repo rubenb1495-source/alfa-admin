@@ -22,6 +22,7 @@ import { suscribirEscaner } from "@/lib/escanerBus";
 import BarraListaPrecios from "@/components/BarraListaPrecios";
 import PanelPreciosPorModelo from "@/components/PanelPreciosPorModelo";
 import PanelReporteDiarioEquipos from "@/components/PanelReporteDiarioEquipos";
+import PanelComponentesDanados from "@/components/PanelComponentesDanados";
 import {
   abrirPdfEnPestanaApi,
   ErrorApi,
@@ -90,7 +91,7 @@ export default function PaginaInventario() {
       : false);
 
   const [pestana, setPestana] = useState<
-    "equipos" | "kardex" | "trazabilidad" | "ajustes" | "precios" | "reporte"
+    "equipos" | "kardex" | "trazabilidad" | "ajustes" | "precios" | "reporte" | "danados"
   >("equipos");
   const [seleccionadosEstado, setSeleccionadosEstado] = useState<number[]>([]);
 
@@ -427,6 +428,7 @@ export default function PaginaInventario() {
           },
           { id: "precios", label: "Precios por Modelo" },
           { id: "reporte", label: "Reporte Diario" },
+          { id: "danados", label: "Componentes Dañados" },
           { id: "trazabilidad", label: "Trazabilidad" },
           {
             id: "ajustes",
@@ -438,7 +440,7 @@ export default function PaginaInventario() {
             type="button"
             onClick={() =>
               setPestana(
-                tab.id as "equipos" | "kardex" | "trazabilidad" | "ajustes" | "precios" | "reporte"
+                tab.id as "equipos" | "kardex" | "trazabilidad" | "ajustes" | "precios" | "reporte" | "danados"
               )
             }
             className={`px-4 py-2 rounded-xl text-sm font-bold cursor-pointer ${
@@ -540,7 +542,7 @@ export default function PaginaInventario() {
                   className="inline-flex items-center gap-1 rounded-lg border border-[#003566]/30 bg-white px-3 py-1.5 font-bold text-[#003566] hover:bg-[#003566] hover:text-white cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  Etiquetas 40×30mm
+                  Etiquetas 50×30mm
                 </button>
                 <button
                   type="button"
@@ -828,6 +830,18 @@ export default function PaginaInventario() {
       {/* Pestaña: Reporte Diario de Equipos Recibidos y Preparados */}
       {pestana === "reporte" && (
         <PanelReporteDiarioEquipos sucursales={sucursales} />
+      )}
+
+      {/* Pestaña: Cementerio de Componentes Dañados */}
+      {pestana === "danados" && (
+        <PanelComponentesDanados
+          sucursales={sucursales}
+          verCostos={verCostos}
+          puedeGestionarEstado={puedeEditarInventario}
+          puedeEliminar={esDireccion}
+          origenPorDefecto="STOCK_DANADO"
+          onCambioStock={() => void cargarTodo()}
+        />
       )}
 
       {/* Pestaña 2: Componentes y Accesorios (Stock por SKU y Sucursal) */}

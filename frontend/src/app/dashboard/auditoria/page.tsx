@@ -82,6 +82,34 @@ export default function PaginaAuditoria() {
   const [tab, setTab] = useState("sistema");
   const [logs, setLogs] = useState<AuditItem[]>([]);
   const [operativa, setOperativa] = useState<AuditoriaOperativaResp | null>(null);
+  const [integridad, setIntegridad] = useState<{
+    fecha_inicio: string;
+    fecha_fin: string;
+    verificado_en: string;
+    estado_general: "INTEGRO" | "CON_OBSERVACIONES";
+    checks: { nombre: string; estado: "OK" | "ALERTA"; detalle: string }[];
+    resumen: Record<string, unknown>;
+  } | null>(null);
+  const [cargandoIntegridad, setCargandoIntegridad] = useState(false);
+
+  const cargarIntegridad = useCallback(async () => {
+    setCargandoIntegridad(true);
+    try {
+      const res = await solicitarApi<{
+        fecha_inicio: string;
+        fecha_fin: string;
+        verificado_en: string;
+        estado_general: "INTEGRO" | "CON_OBSERVACIONES";
+        checks: { nombre: string; estado: "OK" | "ALERTA"; detalle: string }[];
+        resumen: Record<string, unknown>;
+      }>("/api/finanzas/auditoria/integridad-mensual");
+      setIntegridad(res);
+    } catch {
+      // silencioso
+    } finally {
+      setCargandoIntegridad(false);
+    }
+  }, []);
   const [busqueda, setBusqueda] = useState("");
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -168,10 +196,16 @@ export default function PaginaAuditoria() {
       tabs={[
         { id: "sistema", label: "Actividad del Sistema", icon: <Activity className="h-3.5 w-3.5" />, badge: logs.length },
         { id: "operativa", label: "Auditoría Operativa", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+        { id: "integridad", label: "Integridad Mensual", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
         { id: "respaldos", label: "Respaldos de Base de Datos", icon: <Database className="h-3.5 w-3.5" /> },
       ]}
       activeTab={tab}
-      onTabChange={setTab}
+      onTabChange={(nextTab) => {
+        setTab(nextTab);
+        if (nextTab === "integridad" && !integridad) {
+          void cargarIntegridad();
+        }
+      }}
     >
       {error && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
@@ -185,6 +219,74 @@ export default function PaginaAuditoria() {
         </div>
       ) : (
         <>
+          {tab === "integridad" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                <div>
+                  <h3 className="text-sm font-black text-[#001D3D]">
+                    Verificación de Integridad Mensual en Vivo
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {integridad
+                      ? `Período ${integridad.fecha_inicio} al ${integridad.fecha_fin} · Verificado: ${integridad.verificado_en}`
+                      : "Audita consistencia de ventas, pagos, compras, inventario, traslados y CxC."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {integridad && (
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-black ${
+                        integridad.estado_general === "INTEGRO"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {integridad.estado_general === "INTEGRO" ? "ÍNTEGRO" : "CON OBSERVACIONES"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={cargandoIntegridad}
+                    onClick={() => void cargarIntegridad()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#003566] hover:bg-[#001D3D] px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${cargandoIntegridad ? "animate-spin" : ""}`} />
+                    {cargandoIntegridad ? "Verificando..." : "Re-verificar"}
+                  </button>
+                </div>
+              </div>
+
+              {integridad && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {integridad.checks.map((chk, idx) => (
+                    <div
+                      key={idx}
+                      className={`rounded-2xl border p-4 ${
+                        chk.estado === "OK"
+                          ? "border-emerald-200 bg-emerald-50/40"
+                          : "border-amber-200 bg-amber-50/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-black text-[#001D3D]">{chk.nombre}</p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            chk.estado === "OK"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-900"
+                          }`}
+                        >
+                          {chk.estado}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">{chk.detalle}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === "sistema" && (
             <div className="space-y-3">
               <input
