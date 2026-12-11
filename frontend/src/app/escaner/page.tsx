@@ -19,7 +19,9 @@ const CLAVE_SESION_LOCAL = "Alfa_escaner_sesion_codigo";
 
 interface ResultadoEnvioEscaner {
   ok?: boolean;
+  tipo_item?: "EQUIPO" | "ARTICULO" | "DESCONOCIDO" | string;
   serial: string;
+  sku?: string;
   encontrado: boolean;
   listo_para_venta: boolean;
   estado: string;
@@ -30,13 +32,26 @@ interface ResultadoEnvioEscaner {
     ubicacion?: string;
     precio_promo_usd?: number;
   } | null;
+  articulo?: {
+    id?: number;
+    sku?: string;
+    descripcion?: string;
+    tipo?: string;
+    categoria?: string;
+    precio_promo_usd?: number;
+    stock_total?: number;
+  } | null;
 }
 
 function ContenidoEscanerMovil() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const sesionQuery = (searchParams.get("sesion") || "").trim().toUpperCase();
-  const serialQuery = (searchParams.get("serial") || "").trim();
+  const serialQuery = (
+    searchParams.get("serial") ||
+    searchParams.get("sku") ||
+    ""
+  ).trim();
 
   const [codigoSesion, setCodigoSesion] = useState<string>("");
   const [inputCodigoManual, setInputCodigoManual] = useState<string>("");
@@ -337,7 +352,7 @@ function ContenidoEscanerMovil() {
           <div className="bg-white rounded-2xl border border-neutral-200 p-4 space-y-3 shadow-xs">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-black text-[#001D3D]">
-                Escanear etiqueta de equipo
+                Escanear etiqueta (Serial de equipo o SKU de componente/accesorio)
               </p>
               {soportaDetector && (
                 <button

@@ -281,6 +281,12 @@ export default function DisenoDashboard({
       titulo: "Operaciones",
       enlaces: [
         {
+          href: "/escaner",
+          etiqueta: "Escáner QR (Cámara)",
+          icono: <ScanBarcode className="w-4 h-4 shrink-0 text-[#003566]" />,
+          visible: true,
+        },
+        {
           href: "/dashboard/ventas/nueva",
           etiqueta: "POS · Nueva Venta",
           icono: <ShoppingCart className="w-4 h-4 shrink-0" />,

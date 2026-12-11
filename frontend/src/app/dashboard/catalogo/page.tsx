@@ -8,6 +8,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Printer,
   Search,
   Tag,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import BarraListaPrecios from "@/components/BarraListaPrecios";
 import PanelPreciosPorModelo from "@/components/PanelPreciosPorModelo";
 import {
   ErrorApi,
+  abrirPdfEnPestanaApi,
   fechaHoyCaracas,
   formatearBs,
   formatearPorcentaje,
@@ -455,6 +457,27 @@ export default function PaginaCatalogo() {
                       </td>
                     )}
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      {art.tipo !== "EQUIPO" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const respCopias = window.prompt(
+                              `¿Cuántas etiquetas QR (50×30mm) deseas imprimir para ${art.sku}? (1 a 100)`,
+                              "1"
+                            );
+                            if (respCopias === null) return;
+                            const copias = Math.min(100, Math.max(1, parseInt(respCopias, 10) || 1));
+                            void abrirPdfEnPestanaApi(
+                              `/api/inventario/articulos/${art.id}/etiqueta-pdf?formato=termica&copias=${copias}`
+                            );
+                          }}
+                          title="Imprimir etiqueta QR 50×30mm del SKU"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-[#001D3D] hover:text-white text-xs font-bold text-[#001D3D] transition-colors cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[#003566]" />
+                          QR SKU
+                        </button>
+                      )}
                       {gestionar && (
                         <button
                           type="button"

@@ -263,6 +263,8 @@ def registrar_preparacion(
             )
         )
         costo_componentes_total += costo_ref * Decimal(cant)
+        if "cargador" in (art.descripcion or "").lower() or "charger" in (art.descripcion or "").lower():
+            equipo.incluye_cargador = True
 
     # Actualizar estado y costo interno del equipo
     equipo.costo_taller_usd = (equipo.costo_taller_usd or Decimal("0.00")) + pago_tecnico + costo_componentes_total

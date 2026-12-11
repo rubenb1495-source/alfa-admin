@@ -550,6 +550,51 @@ def obtener_etiqueta_pdf_equipo(
     )
 
 
+@enrutador.get("/inventario/articulos/{id_o_sku}/etiqueta-pdf")
+def obtener_etiqueta_pdf_articulo_sku(
+    id_o_sku: str,
+    formato: Literal["termica", "carta"] = Query(default="termica"),
+    copias: int = Query(default=1, ge=1, le=100),
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd),
+) -> Response:
+    """Genera etiqueta(s) PDF (Code128 + QR por SKU) para un componente o accesorio."""
+    from app.servicios.etiquetas_pdf import generar_etiquetas_articulos_pdf
+
+    clave = (id_o_sku or "").strip()
+    art: CatalogoArticulo | None = None
+    if clave.isdigit():
+        art = bd.query(CatalogoArticulo).filter(CatalogoArticulo.id == int(clave)).first()
+    if art is None:
+        art = (
+            bd.query(CatalogoArticulo)
+            .filter(func.upper(CatalogoArticulo.sku) == clave.upper())
+            .first()
+        )
+    if art is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No se encontró el componente/accesorio '{clave}' en el catálogo.",
+        )
+
+    datos_art = {
+        "sku": art.sku,
+        "descripcion": art.descripcion,
+        "tipo": art.tipo,
+        "categoria": art.categoria or "General",
+    }
+    pdf_bytes = generar_etiquetas_articulos_pdf(
+        [datos_art] * int(copias),
+        formato=formato,
+    )
+    nombre_archivo = f"etiqueta-sku-{art.sku}-{formato}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nombre_archivo}"'},
+    )
+
+
 @enrutador.get("/compras/{compra_id}/etiquetas-pdf")
 def obtener_etiquetas_pdf_lote_compra(
     compra_id: int,
@@ -677,20 +722,20 @@ ROLES_BUSCAR_SERIAL_POS = (
 
 
 def _extraer_serial_de_entrada(entrada: str) -> str:
-    """Extrae el serial limpio aunque venga desde una URL QR (?serial=...) o texto con espacios."""
+    """Extrae el serial o SKU limpio aunque venga desde una URL QR (?serial=... o ?sku=...) o texto con espacios."""
     texto = (entrada or "").strip()
     if not texto:
         return ""
-    if "serial=" in texto.lower():
+    if "serial=" in texto.lower() or "sku=" in texto.lower():
         try:
             parsed = urlparse(texto)
             qs = parse_qs(parsed.query)
             for k, vals in qs.items():
-                if k.lower() == "serial" and vals and vals[0].strip():
+                if k.lower() in ("serial", "sku") and vals and vals[0].strip():
                     return _normalizar_serial_cedula(vals[0])
         except Exception:
             pass
-        m = re.search(r"serial=([^&\s]+)", texto, flags=re.IGNORECASE)
+        m = re.search(r"(?:serial|sku)=([^&\s]+)", texto, flags=re.IGNORECASE)
         if m:
             return _normalizar_serial_cedula(m.group(1))
     return _normalizar_serial_cedula(texto)
@@ -701,11 +746,14 @@ def _construir_respuesta_serial_pos(bd: Session, serial_raw: str) -> dict[str, A
     if not sn:
         return {
             "encontrado": False,
+            "tipo_item": "DESCONOCIDO",
             "serial": "",
+            "sku": "",
             "listo_para_venta": False,
             "estado": "NO_ENCONTRADO",
-            "motivo_bloqueo": "Código vacío o ilegible. Escanea nuevamente la etiqueta del equipo.",
+            "motivo_bloqueo": "Código vacío o ilegible. Escanea nuevamente la etiqueta del equipo o componente.",
             "equipo": None,
+            "articulo": None,
         }
     eq = (
         bd.query(Equipo)
@@ -714,13 +762,66 @@ def _construir_respuesta_serial_pos(bd: Session, serial_raw: str) -> dict[str, A
         .first()
     )
     if eq is None:
+        # Si no es serial de equipo, buscar como SKU de Componente o Accesorio en el catálogo
+        art = (
+            bd.query(CatalogoArticulo)
+            .filter(func.upper(CatalogoArticulo.sku) == sn)
+            .first()
+        )
+        if art is not None:
+            from app.rutas.tasas import obtener_fecha_hoy as _hoy_art
+            from app.rutas.ventas import obtener_precio_y_costo_articulo as _precio_art
+
+            stock_total = int(
+                bd.query(func.coalesce(func.sum(MovimientoInventario.cantidad), 0))
+                .filter(
+                    MovimientoInventario.articulo_id == art.id,
+                    MovimientoInventario.equipo_id.is_(None),
+                )
+                .scalar()
+                or 0
+            )
+            precio_promo, _, _ = _precio_art(bd, art.id, _hoy_art())
+            disponible = bool(art.activo) and stock_total > 0
+            motivo_art = (
+                ""
+                if disponible
+                else (
+                    f"El {art.tipo.lower()} '{art.descripcion}' ({art.sku}) no tiene stock disponible en inventario."
+                    if art.activo
+                    else f"El artículo '{art.descripcion}' ({art.sku}) está inactivo en catálogo."
+                )
+            )
+            return {
+                "encontrado": True,
+                "tipo_item": "ARTICULO",
+                "serial": art.sku,
+                "sku": art.sku,
+                "listo_para_venta": disponible,
+                "estado": "LISTO" if disponible else "SIN_STOCK",
+                "motivo_bloqueo": motivo_art,
+                "equipo": None,
+                "articulo": {
+                    "id": art.id,
+                    "sku": art.sku,
+                    "descripcion": art.descripcion,
+                    "tipo": art.tipo,
+                    "categoria": art.categoria or "General",
+                    "precio_promo_usd": float(_r2(precio_promo)),
+                    "stock_total": stock_total,
+                },
+            }
+
         return {
             "encontrado": False,
+            "tipo_item": "DESCONOCIDO",
             "serial": sn,
+            "sku": "",
             "listo_para_venta": False,
             "estado": "NO_ENCONTRADO",
-            "motivo_bloqueo": f"El serial '{sn}' no existe en el inventario. Verifica con Logística o Taller.",
+            "motivo_bloqueo": f"El código '{sn}' no existe como serial de equipo ni como SKU de componente/accesorio.",
             "equipo": None,
+            "articulo": None,
         }
 
     estado = (eq.estado or "").upper()
@@ -743,10 +844,13 @@ def _construir_respuesta_serial_pos(bd: Session, serial_raw: str) -> dict[str, A
 
     return {
         "encontrado": True,
+        "tipo_item": "EQUIPO",
         "serial": eq.serial,
+        "sku": "",
         "listo_para_venta": listo,
         "estado": estado,
         "motivo_bloqueo": motivo_bloqueo,
+        "articulo": None,
         "equipo": {
             "id": eq.id,
             "serial": eq.serial,

@@ -124,9 +124,54 @@ export default function EscanerGlobalTopbar() {
         ) {
           ultimoEventoRef.current = est.ultimo_evento_id;
           setModalAbierto(false);
-          const consumido = emitirEscaneoMovil(est.ultimo_serial);
+          const codigoRecibido = est.ultimo_serial.trim().toUpperCase();
+          const consumido = emitirEscaneoMovil(codigoRecibido);
           if (!consumido) {
-            setSerialPendienteToast(est.ultimo_serial);
+            const llenado = (() => {
+              if (typeof document === "undefined") return false;
+              const esInputBuscable = (el: Element | null): el is HTMLInputElement => {
+                if (!(el instanceof HTMLInputElement)) return false;
+                if (el.disabled || el.readOnly) return false;
+                const tipo = (el.type || "text").toLowerCase();
+                if (!["text", "search"].includes(tipo)) return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+              };
+              let objetivo: HTMLInputElement | null = null;
+              if (esInputBuscable(document.activeElement)) {
+                objetivo = document.activeElement;
+              } else {
+                const raiz = document.querySelector("main") || document.body;
+                const candidatos = Array.from(raiz.querySelectorAll("input"));
+                const regexBuscador =
+                  /buscar|serial|sku|c[oó]digo|componente|accesorio|modelo|equipo|producto|art[ií]culo/i;
+                objetivo =
+                  candidatos.find(
+                    (el) =>
+                      esInputBuscable(el) &&
+                      (el.type === "search" ||
+                        regexBuscador.test(el.placeholder || "") ||
+                        regexBuscador.test(el.getAttribute("aria-label") || ""))
+                  ) || null;
+              }
+              if (!objetivo) return false;
+              const setter = Object.getOwnPropertyDescriptor(
+                window.HTMLInputElement.prototype,
+                "value"
+              )?.set;
+              if (setter) {
+                setter.call(objetivo, codigoRecibido);
+              } else {
+                objetivo.value = codigoRecibido;
+              }
+              objetivo.dispatchEvent(new Event("input", { bubbles: true }));
+              objetivo.dispatchEvent(new Event("change", { bubbles: true }));
+              objetivo.focus();
+              return true;
+            })();
+            if (!llenado) {
+              setSerialPendienteToast(codigoRecibido);
+            }
           }
         }
       } catch {
@@ -149,7 +194,22 @@ export default function EscanerGlobalTopbar() {
   };
 
   return (
-    <>
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() =>
+          router.push(
+            sesion?.codigo
+              ? `/escaner?sesion=${encodeURIComponent(sesion.codigo)}`
+              : "/escaner"
+          )
+        }
+        title="Abrir el escáner QR con cámara directamente en este dispositivo"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#003566] hover:bg-[#001D3D] text-white text-xs font-bold transition-colors cursor-pointer"
+      >
+        <ScanBarcode className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Abrir Escáner</span>
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -173,7 +233,7 @@ export default function EscanerGlobalTopbar() {
           <QrCode className="w-3.5 h-3.5 text-[#003566]" />
         )}
         <span className="hidden md:inline">
-          {activo && sesion ? `Escáner (${sesion.codigo})` : "Escáner QR"}
+          {activo && sesion ? `Escáner (${sesion.codigo})` : "Vincular Móvil"}
         </span>
       </button>
 
@@ -377,7 +437,7 @@ export default function EscanerGlobalTopbar() {
           </div>,
           document.body
         )}
-    </>
+    </div>
   );
 }
 
