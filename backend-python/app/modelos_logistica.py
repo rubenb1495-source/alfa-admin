@@ -242,6 +242,7 @@ class Equipo(Base):
     tecnico_revision: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     serial_provisional: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     especificaciones_verificadas: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    incluye_cargador: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     version_etiqueta: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     etiqueta_impresa_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     nota: Mapped[str] = mapped_column(Text, default="", nullable=False)

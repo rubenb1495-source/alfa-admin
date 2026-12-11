@@ -709,7 +709,7 @@ export default function PaginaNuevaVentaPOS() {
     agregarEquipoPorObj(equipoSeleccionadoObj);
   };
 
-  // Escucha global del Escáner QR Móvil -> PC para agregar equipos al carrito o mostrar alerta si no está LISTO
+  // Escucha global del Escáner QR Móvil -> PC para agregar equipos o componentes/accesorios al carrito
   useEffect(() => {
     return suscribirEscaner(async (ev) => {
       const sn = (ev.serial || "").trim().toUpperCase();
@@ -717,29 +717,84 @@ export default function PaginaNuevaVentaPOS() {
       try {
         const resp = await solicitarApi<{
           encontrado: boolean;
-          puede_vender: boolean;
+          tipo_item?: string;
+          serial?: string;
+          sku?: string;
+          listo_para_venta?: boolean;
+          puede_vender?: boolean;
           estado?: string;
+          motivo_bloqueo?: string;
           mensaje?: string;
-          equipo?: EquipoInventario & { sucursal_nombre?: string };
+          equipo?: (EquipoInventario & { sucursal_nombre?: string }) | null;
+          articulo?: {
+            id: number;
+            sku: string;
+            descripcion: string;
+            tipo: string;
+            categoria: string;
+            precio_promo_usd: number;
+            stock_total: number;
+          } | null;
         }>(`/api/ventas/buscar-serial/${encodeURIComponent(sn)}`);
+        const puedeVender = Boolean(resp.listo_para_venta ?? resp.puede_vender);
+        const motivo = resp.motivo_bloqueo || resp.mensaje || "";
+
+        if (resp.tipo_item === "ARTICULO" && resp.articulo) {
+          const art = resp.articulo;
+          if (!puedeVender) {
+            setAlertaQrNoListo({
+              serial: art.sku,
+              estado: resp.estado || "SIN_STOCK",
+              modelo: `${art.tipo} — ${art.descripcion}`,
+              sucursal: "Inventario",
+              mensaje:
+                motivo ||
+                `El artículo ${art.sku} (${art.descripcion}) no tiene stock disponible para venta.`,
+            });
+            return;
+          }
+          setCarrito((prev) => {
+            const idx = prev.findIndex(
+              (c) => c.tipo === "ARTICULO" && c.articulo_id === art.id
+            );
+            if (idx >= 0) {
+              const copia = [...prev];
+              copia[idx] = { ...copia[idx], cantidad: copia[idx].cantidad + 1 };
+              return copia;
+            }
+            return [
+              ...prev,
+              {
+                tipo: "ARTICULO",
+                articulo_id: art.id,
+                etiqueta: `${art.sku} — ${art.descripcion}`,
+                descripcion_servicio: "",
+                cantidad: 1,
+                precio_promo_usd: art.precio_promo_usd,
+              },
+            ];
+          });
+          return;
+        }
+
         if (!resp.encontrado || !resp.equipo) {
           setAlertaQrNoListo({
             serial: sn,
             estado: "NO ENCONTRADO",
-            modelo: "Serial no registrado",
+            modelo: "Serial o SKU no registrado",
             sucursal: "—",
-            mensaje: resp.mensaje || `El serial ${sn} no existe en el inventario.`,
+            mensaje: motivo || `El código ${sn} no existe como serial de equipo ni como SKU en inventario.`,
           });
           return;
         }
-        if (!resp.puede_vender) {
+        if (!puedeVender) {
           setAlertaQrNoListo({
             serial: resp.equipo.serial || sn,
             estado: resp.estado || resp.equipo.estado || "NO DISPONIBLE",
             modelo: resp.equipo.modelo || "Equipo",
             sucursal: resp.equipo.ubicacion || resp.equipo.sucursal_nombre || "—",
             mensaje:
-              resp.mensaje ||
+              motivo ||
               `Este equipo está en estado ${resp.equipo.estado} y NO está disponible para la venta.`,
           });
           return;

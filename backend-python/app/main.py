@@ -517,6 +517,7 @@ def asegurar_columnas_compatibles() -> None:
             ("especificaciones_verificadas", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("version_etiqueta", "INTEGER NOT NULL DEFAULT 1"),
             ("etiqueta_impresa_en", f"{tipo_ts_eq} NULL"),
+            ("incluye_cargador", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ]
         for nombre_col, ddl_col in nuevas_eq_et:
             if nombre_col not in columnas_eq_et:
