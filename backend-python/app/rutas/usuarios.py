@@ -321,6 +321,83 @@ def cambiar_estado_usuario(
     return UsuarioSalida.model_validate(usuario)
 
 
+@enrutador.delete("/usuarios/{usuario_id}")
+def eliminar_colaborador(
+    usuario_id: int,
+    motivo: str = Query(default="Eliminado / Baja definitiva", max_length=240),
+    usuario_actual: Usuario = Depends(requerir_roles(*ROLES_ADMINISTRATIVOS)),
+    bd: Session = Depends(obtener_bd),
+) -> dict[str, object]:
+    """Elimina a un colaborador cuando ya no trabaja en la empresa.
+    Si no tiene movimientos históricos, lo borra físicamente; si tiene historial (ventas, nómina, auditoría),
+    aplica baja definitiva (activo=False, tiene_acceso=False, sin credenciales y fuera de POS/nómina)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sqlalchemy.exc import IntegrityError
+
+    usuario = bd.query(Usuario).filter(Usuario.id == usuario_id).first()
+    if usuario is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Colaborador no encontrado.",
+        )
+
+    if usuario.id == usuario_actual.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No puedes eliminar tu propia cuenta mientras tienes sesión activa.",
+        )
+
+    if usuario.rol == RolUsuario.DIRECCION.value and usuario.activo:
+        otros_dir = (
+            bd.query(Usuario)
+            .filter(
+                Usuario.rol == RolUsuario.DIRECCION.value,
+                Usuario.activo.is_(True),
+                Usuario.id != usuario.id,
+            )
+            .count()
+        )
+        if otros_dir == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No puedes eliminar la única cuenta activa de Dirección.",
+            )
+
+    nombre_colab = usuario.nombre
+    try:
+        bd.delete(usuario)
+        bd.commit()
+        return {
+            "ok": True,
+            "modo": "ELIMINADO_FISICO",
+            "usuario_id": usuario_id,
+            "mensaje": f"{nombre_colab} fue eliminado permanentemente del sistema.",
+        }
+    except IntegrityError:
+        bd.rollback()
+        usuario = bd.query(Usuario).filter(Usuario.id == usuario_id).first()
+        if usuario is not None:
+            usuario.activo = False
+            usuario.tiene_acceso = False
+            usuario.clave_hash = None
+            usuario.usuario = None
+            usuario.correo = None
+            if getattr(usuario, "fecha_egreso", None) is None:
+                usuario.fecha_egreso = datetime.now(ZoneInfo("America/Caracas")).date()
+            usuario.motivo_estado = (motivo or "Eliminado / Baja definitiva").strip()[:240]
+            bd.commit()
+        return {
+            "ok": True,
+            "modo": "BAJA_DEFINITIVA",
+            "usuario_id": usuario_id,
+            "mensaje": (
+                f"{nombre_colab} tenía historial registrado (ventas/nómina/auditoría), por lo que "
+                "fue dado de baja definitiva: sin acceso al sistema y excluido de POS, metas y nómina."
+            ),
+        }
+
+
 @enrutador.post("/usuarios/{usuario_id}/restablecer-clave")
 @enrutador.post("/usuarios/{usuario_id}/regenerar-clave")
 def restablecer_clave_usuario(

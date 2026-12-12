@@ -16,6 +16,7 @@ import {
   Plus,
   Share2,
   ShieldAlert,
+  Trash2,
   UserCheck,
   UserPlus,
   UserX,
@@ -389,6 +390,32 @@ export default function PaginaPersonalYUsuarios() {
     }
   };
 
+  const manejarEliminarColaborador = async (colab: Usuario) => {
+    const ok = window.confirm(
+      `¿Eliminar a "${colab.nombre}"?\n\n` +
+        `• Si no tiene ventas, nómina ni auditoría previa, se borrará permanentemente.\n` +
+        `• Si tiene historial registrado, quedará dado de baja definitiva (sin acceso al sistema y fuera de POS, metas y nómina).`
+    );
+    if (!ok) return;
+    setError(null);
+    try {
+      const resp = await solicitarApi<{ mensaje?: string }>(
+        `/api/usuarios/${colab.id}`,
+        { method: "DELETE" }
+      );
+      if (resp?.mensaje) {
+        window.alert(resp.mensaje);
+      }
+      await cargarDatos();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo eliminar al colaborador."
+      );
+    }
+  };
+
   if (!permitido) {
     return (
       <div className="bg-white rounded-2xl border border-red-200 p-8 text-center max-w-lg mx-auto mt-10">
@@ -670,6 +697,17 @@ export default function PaginaPersonalYUsuarios() {
                                 Activar
                               </>
                             )}
+                          </button>
+                        )}
+                        {u.id !== usuario?.id && (
+                          <button
+                            type="button"
+                            onClick={() => void manejarEliminarColaborador(u)}
+                            title="Eliminar colaborador (borrado físico si no tiene historial, o baja definitiva si tiene ventas/nómina)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Eliminar
                           </button>
                         )}
                       </td>

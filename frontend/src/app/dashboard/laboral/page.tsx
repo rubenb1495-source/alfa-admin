@@ -9,6 +9,7 @@ import {
   HandCoins,
   Loader2,
   ShieldAlert,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -159,6 +160,32 @@ export default function PaginaGestionLaboral() {
     0
   );
 
+  const manejarEliminarColaborador = async (p: PersonalLaboral) => {
+    const ok = window.confirm(
+      `¿Eliminar a "${p.nombre}"?\n\n` +
+        `• Si no tiene ventas, nómina ni auditoría previa, se borrará permanentemente.\n` +
+        `• Si tiene historial registrado, quedará dado de baja definitiva (sin acceso y fuera de POS, metas y nómina).`
+    );
+    if (!ok) return;
+    setError(null);
+    try {
+      const resp = await solicitarApi<{ mensaje?: string }>(
+        `/api/usuarios/${p.usuario_id}`,
+        { method: "DELETE" }
+      );
+      if (resp?.mensaje) {
+        window.alert(resp.mensaje);
+      }
+      await cargar();
+    } catch (err) {
+      setError(
+        err instanceof ErrorApi
+          ? err.message
+          : "No se pudo eliminar al colaborador."
+      );
+    }
+  };
+
   return (
     <ModulePanelLayout
       title="Gestión Laboral"
@@ -282,7 +309,7 @@ export default function PaginaGestionLaboral() {
                           <td className="px-4 py-2.5 text-right font-bold text-amber-700">
                             {p.saldo_prestamos_adelantos_usd > 0 ? formatearUsd(p.saldo_prestamos_adelantos_usd) : "—"}
                           </td>
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"
                               onClick={() => setFichaUid(p.usuario_id)}
@@ -290,6 +317,16 @@ export default function PaginaGestionLaboral() {
                             >
                               <FileText className="h-3.5 w-3.5" /> Ver Ficha
                             </button>
+                            {esAdmin && p.usuario_id !== usuario?.id && (
+                              <button
+                                type="button"
+                                onClick={() => void manejarEliminarColaborador(p)}
+                                title="Eliminar colaborador (borrado físico si no tiene historial, o baja definitiva si tiene movimientos)"
+                                className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );

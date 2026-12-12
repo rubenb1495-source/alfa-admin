@@ -211,5 +211,13 @@ def test_reglas_comisiones_liderazgo_y_excel_alfa() -> None:
             bal = r_bal.json()
             varianza = abs(float(bal.get("diferencia_usd", bal.get("varianza_usd", 0)) or 0))
             assert varianza <= 0.01, f"Balance descuadrado: {bal}"
+
+            # 6. Verificar DELETE /api/usuarios/{id}: borrado físico si no tiene historial + bloqueo auto-eliminación
+            r_self = client.delete(f"/api/usuarios/{admin.id}", headers=h)
+            assert r_self.status_code == 400
+            r_del_mg = client.delete(f"/api/usuarios/{mg.id}", headers=h)
+            assert r_del_mg.status_code == 200, r_del_mg.text
+            assert r_del_mg.json()["ok"] is True
+            assert r_del_mg.json()["modo"] in ("ELIMINADO_FISICO", "BAJA_DEFINITIVA")
         finally:
             bd.close()
