@@ -232,6 +232,12 @@ export default function DisenoDashboard({
           icono: <Shield className="w-4 h-4 shrink-0" />,
           visible: tieneMod("auditoria", esAdmin || esDirector),
         },
+        {
+          href: "/dashboard/configuracion/metodos-pago-pos",
+          etiqueta: "Métodos de Pago POS",
+          icono: <SlidersHorizontal className="w-4 h-4 shrink-0" />,
+          visible: esAdmin,
+        },
       ],
     },
     {

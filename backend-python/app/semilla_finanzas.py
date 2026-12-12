@@ -27,13 +27,11 @@ RENOMBRES_INSTRUMENTOS: dict[str, str] = {
 # Formato: (codigo, nombre, moneda, tipo_precio, tipo_instrumento, sede_clave, req_verif, liq_bs)
 CAJAS_Y_BANCOS_OFICIALES_ALFA: list[tuple[str, str, str, str, str, str, bool, bool]] = [
     # 16 Cuentas en USD (PROMO, liquida_en_bs=False)
-    ("CAJA-CHICA-TDA", "CAJA CHICA TIENDA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "CAJA_CHICA", "SEDE-01", False, False),
+    ("CASH-USD-VAL", "CASH USD VALENCIA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "EFECTIVO_USD", "ADMIN-GEN", False, False),
     ("BINANCE-DIST", "BINANCE DISTRIBUIDORA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "USDT", "ADMIN-GEN", True, False),
     ("BINANCE-JOSNI", "BINANCE JOSNI BONITO", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "USDT", "ADMIN-GEN", True, False),
     ("PAYPAL", "PAYPAL", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "OTRO", "ADMIN-GEN", True, False),
     ("BINANCE-CGARCIA", "BINANCE CARLOS GARCIA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "USDT", "ADMIN-GEN", True, False),
-    ("CASH-USD-VAL", "CASH USD VALENCIA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "EFECTIVO_USD", "ADMIN-GEN", False, False),
-    ("BANESCO-PA", "DISPONIBLE BANESCO PANAMA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "BANCO_USD", "ADMIN-GEN", True, False),
     ("ZELLE-BASIK", "ZELLE BASIK", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "ZELLE", "ADMIN-GEN", True, False),
     ("ZELLE-CHASE-5933", "ZELLE CHASEBANK *5933", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "ZELLE", "ADMIN-GEN", True, False),
     ("ZELLE-CHASE-5932", "ZELLE CHASEBANK *5932", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "ZELLE", "ADMIN-GEN", True, False),
@@ -43,6 +41,8 @@ CAJAS_Y_BANCOS_OFICIALES_ALFA: list[tuple[str, str, str, str, str, str, bool, bo
     ("ZELLE-CITIBANK", "ZELLE CITIBANK", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "ZELLE", "ADMIN-GEN", True, False),
     ("BANCAMIGA-ALFA-DIV", "ALFA BANCAMIGA DIVISA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "BANCO_USD", "ADMIN-GEN", True, False),
     ("BANCAMIGA-RUB-DIV", "RUBEN BANCAMIGA DIVISA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "BANCO_USD", "ADMIN-GEN", True, False),
+    ("CAJA-CHICA-TDA", "CAJA CHICA TIENDA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "CAJA_CHICA", "SEDE-01", False, False),
+    ("BANESCO-PA", "DISPONIBLE BANESCO PANAMA", MonedaInstrumento.USD.value, TipoPrecioInstrumento.PROMO.value, "BANCO_USD", "ADMIN-GEN", True, False),
     # 5 Cuentas en Bolívares — BS (REGULAR, liquida_en_bs=True, habilitadas para Vueltos en Bs por Pago Móvil)
     ("BDV-YEREMY", "BANCO VENEZUELA YEREMY", MonedaInstrumento.BS.value, TipoPrecioInstrumento.REGULAR.value, "BANCO_BS", "ADMIN-GEN", True, True),
     ("BDV-RUBEN", "BANCO VENEZUELA RUBEN", MonedaInstrumento.BS.value, TipoPrecioInstrumento.REGULAR.value, "BANCO_BS", "ADMIN-GEN", True, True),
@@ -95,9 +95,14 @@ def ejecutar_semilla_finanzas(bd: Session) -> None:
     nombres_oficiales: set[str] = set()
 
     # 2. Crear o actualizar las 21 cajas y bancos oficiales (1.1.01 Cajas y Bancos)
-    for _cod, nombre, moneda, tipo_precio, tipo_inst, sede_clave, req_verif, liq_bs in CAJAS_Y_BANCOS_OFICIALES_ALFA:
+    _CAJAS_INTERNAS_OCULTAS_POS = {"CAJA CHICA TIENDA", "DISPONIBLE BANESCO PANAMA"}
+    for idx_ord, (_cod, nombre, moneda, tipo_precio, tipo_inst, sede_clave, req_verif, liq_bs) in enumerate(
+        CAJAS_Y_BANCOS_OFICIALES_ALFA, start=1
+    ):
         nombres_oficiales.add(nombre)
         suc_id = sede_01_id if sede_clave == "SEDE-01" else None
+        es_interna = nombre in _CAJAS_INTERNAS_OCULTAS_POS
+        permite_vuelto_def = tipo_inst == "EFECTIVO_USD"
         existente = (
             bd.query(InstrumentoFinanciero)
             .filter(InstrumentoFinanciero.nombre == nombre)
@@ -116,6 +121,9 @@ def ejecutar_semilla_finanzas(bd: Session) -> None:
                     liquida_en_bs=liq_bs,
                     saldo_inicial=Decimal("0.00"),
                     activo=True,
+                    visible_en_pos=not es_interna,
+                    orden_pos=idx_ord * 10,
+                    permite_vuelto_bs=permite_vuelto_def,
                 )
             )
         else:
@@ -129,8 +137,11 @@ def ejecutar_semilla_finanzas(bd: Session) -> None:
             existente.activo = True
 
     # 3. Mantener activos los 3 instrumentos no líquidos de POS (Cashea, Parte de pago, CxC)
-    for nombre, moneda, tipo_precio, tipo_inst, req_verif, liq_bs in INSTRUMENTOS_NO_LIQUIDOS_POS:
+    for idx_nl, (nombre, moneda, tipo_precio, tipo_inst, req_verif, liq_bs) in enumerate(
+        INSTRUMENTOS_NO_LIQUIDOS_POS, start=1
+    ):
         nombres_oficiales.add(nombre)
+        es_cashea = tipo_inst == "CASHEA"
         existente = (
             bd.query(InstrumentoFinanciero)
             .filter(InstrumentoFinanciero.nombre == nombre)
@@ -149,6 +160,9 @@ def ejecutar_semilla_finanzas(bd: Session) -> None:
                     liquida_en_bs=liq_bs,
                     saldo_inicial=Decimal("0.00"),
                     activo=True,
+                    visible_en_pos=True,
+                    orden_pos=220 + idx_nl * 10,
+                    requiere_orden_cashea=es_cashea,
                 )
             )
         else:

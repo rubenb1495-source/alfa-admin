@@ -1,12 +1,21 @@
 export interface InstrumentoFinanciero {
   id: number;
+  codigo_cuenta?: string;
   nombre: string;
+  nombre_pos?: string;
   moneda: "USD" | "USDT" | "BS";
   tipo_precio: "PROMO" | "REGULAR";
   requiere_verificacion: boolean;
   liquida_en_bs: boolean;
   saldo_actual?: number;
   activo?: boolean;
+  visible_en_pos?: boolean;
+  orden_pos?: number;
+  requiere_referencia?: boolean;
+  requiere_titular?: boolean;
+  requiere_orden_cashea?: boolean;
+  permite_vuelto_bs?: boolean;
+  datos_pago_cliente?: string;
 }
 
 export interface DesgloseCashea {

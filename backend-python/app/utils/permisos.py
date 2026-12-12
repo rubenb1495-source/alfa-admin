@@ -483,6 +483,8 @@ RUTAS_API_A_PERMISO: tuple[tuple[str, str | tuple[str, ...]], ...] = (
     ("/api/ventas-en-vivo", "ventas_en_vivo"),
     ("/api/ventas/reporte-excel", ("historial_ventas", "ventas_pos", "exportar_reportes", "ventas_en_vivo")),
     ("/api/ventas/simular", "ventas_pos"),
+    ("/api/pos/metodos-pago", ("ventas_pos", "historial_ventas", "cotizaciones")),
+    ("/api/admin/metodos-pago-pos", "tesoreria"),
     ("/api/ventas", ("ventas_pos", "historial_ventas")),
     ("/api/clientes", ("clientes", "ventas_pos", "cotizaciones")),
     ("/api/terceros", ("clientes", "compras_logistica", "ventas_pos", "cotizaciones")),

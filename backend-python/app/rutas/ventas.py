@@ -734,6 +734,18 @@ def crear_venta(
     fecha_op = datos.fecha or obtener_fecha_hoy()
     verificar_mes_abierto(bd, fecha_op)
 
+    from app.rutas.metodos_pago_pos import validar_pagos_contra_config_pos
+
+    validar_pagos_contra_config_pos(
+        bd=bd,
+        sucursal_id=datos.sucursal_id,
+        pagos=datos.pagos,
+        numero_orden_cashea=getattr(datos, "numero_orden_cashea", None),
+        solicita_vuelto_bs=bool(
+            datos.vuelto_pago_movil is not None and datos.vuelto_pago_movil.activo
+        ),
+    )
+
     calc = evaluar_venta(
         bd=bd,
         sucursal_id=datos.sucursal_id,

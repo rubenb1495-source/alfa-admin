@@ -10,12 +10,14 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.base_datos import Base
@@ -110,6 +112,18 @@ class InstrumentoFinanciero(Base):
     liquida_en_bs: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     saldo_inicial: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"), nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Configuración POS (controla visibilidad, nombre, orden, sedes y validaciones en Ventas sin afectar Tesorería)
+    visible_en_pos: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    nombre_pos: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    orden_pos: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    sedes_permitidas_pos: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    requiere_referencia: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    requiere_titular: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    requiere_orden_cashea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    permite_vuelto_bs: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    datos_pago_cliente: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     sucursal = relationship("Sucursal", foreign_keys=[sucursal_id])
 

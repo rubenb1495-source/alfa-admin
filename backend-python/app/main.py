@@ -16,7 +16,7 @@ from app import modelos_finanzas as _modelos_finanzas  # noqa: F401
 from app import modelos_logistica as _modelos_logistica  # noqa: F401
 from app import modelos_operaciones as _modelos_operaciones  # noqa: F401
 from app import modelos_taller as _modelos_taller  # noqa: F401
-from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, componentes_danados, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, operaciones, operaciones_extendidas, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
+from app.rutas import activos_fijos, admin_importacion, administracion, alertas, apertura, auditoria_inventario, auth_creator, autenticacion, cashea_finanzas, catalogo, cierre_diario, componentes_danados, contabilidad, direccion, finanzas, importaciones_trazabilidad, lider_ventas, logistica, logistica_avanzada, metodos_pago_pos, operaciones, operaciones_extendidas, operaciones_rapidas, preparacion_masiva, recepcion_compras, recepcion_tecnica, recuperacion_clave, respaldo, taller, tasas, tesoreria, transito, usuarios, ventas, ventas_vivo, vueltos
 from app.semilla import ejecutar_semilla
 from app.semilla_contabilidad import ejecutar_semilla_contabilidad
 from app.semilla_finanzas import ejecutar_semilla_finanzas
@@ -365,10 +365,20 @@ def asegurar_columnas_compatibles() -> None:
                     )
     if inspector.has_table("instrumentos_financieros"):
         columnas_inst = {col["name"] for col in inspector.get_columns("instrumentos_financieros")}
+        tipo_json_inst = "JSONB" if motor.dialect.name == "postgresql" else "TEXT"
         nuevas_inst = [
             ("tipo_instrumento", "VARCHAR(30) NOT NULL DEFAULT ''"),
             ("cuenta_contable", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("sucursal_id", "INTEGER NULL"),
+            ("visible_en_pos", "BOOLEAN NOT NULL DEFAULT TRUE"),
+            ("nombre_pos", "VARCHAR(120) NULL"),
+            ("orden_pos", "INTEGER NOT NULL DEFAULT 100"),
+            ("sedes_permitidas_pos", f"{tipo_json_inst} NULL"),
+            ("requiere_referencia", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("requiere_titular", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("requiere_orden_cashea", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("permite_vuelto_bs", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("datos_pago_cliente", "TEXT NULL"),
         ]
         for nombre_col, ddl_col in nuevas_inst:
             if nombre_col not in columnas_inst:
@@ -813,6 +823,7 @@ app.include_router(finanzas.enrutador)
 app.include_router(cashea_finanzas.enrutador)
 app.include_router(finanzas.enrutador_comisiones)
 app.include_router(tesoreria.enrutador)
+app.include_router(metodos_pago_pos.enrutador)
 app.include_router(direccion.enrutador)
 app.include_router(alertas.enrutador)
 app.include_router(administracion.enrutador)

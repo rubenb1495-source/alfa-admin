@@ -21,6 +21,7 @@ class PagoVentaEntrada(BaseModel):
     instrumento_id: int
     monto_moneda_origen: Decimal = Field(gt=0)
     referencia: str = Field(default="", max_length=120)
+    titular: str = Field(default="", max_length=120)
     # Obligatorios solo cuando el instrumento es "Equipo como parte de pago"
     parte_pago_serial: str | None = None
     parte_pago_modelo: str | None = None

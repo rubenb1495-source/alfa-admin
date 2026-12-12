@@ -68,6 +68,7 @@ interface FilaPago {
   instrumento_id: string;
   monto_moneda_origen: string;
   referencia: string;
+  titular?: string;
   parte_pago_serial: string;
   parte_pago_modelo: string;
 }
@@ -126,6 +127,27 @@ export default function PaginaNuevaVentaPOS() {
   const [error, setError] = useState<string | null>(null);
 
   const [sucursalId, setSucursalId] = useState("");
+  const [copiadoDatosIdx, setCopiadoDatosIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!sucursalId) return;
+    let cancelado = false;
+    void solicitarApi<InstrumentoFinanciero[]>(
+      `/api/pos/metodos-pago?sucursal_id=${encodeURIComponent(sucursalId)}`
+    )
+      .then((lista) => {
+        if (cancelado) return;
+        setInstrumentos(
+          lista.filter(
+            (i) => !(i.nombre_pos || i.nombre).trim().toLowerCase().includes("cuenta por cobrar")
+          )
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [sucursalId]);
   const [asesorId, setAsesorId] = useState("");
   const [tecnicoId, setTecnicoId] = useState("");
   const [canalVisita, setCanalVisita] = useState("Tienda");
@@ -242,7 +264,7 @@ export default function PaginaNuevaVentaPOS() {
       const [respSuc, respInst, respCat, respOps, respCli, respTasa] =
         await Promise.all([
           solicitarApi<Sucursal[]>("/api/sucursales"),
-          solicitarApi<InstrumentoFinanciero[]>("/api/finanzas/instrumentos"),
+          solicitarApi<InstrumentoFinanciero[]>("/api/pos/metodos-pago"),
           solicitarApi<CatalogoPaginado>("/api/catalogo?por_pagina=100"),
           solicitarApi<UsuarioOperativo[]>("/api/usuarios/operativos").catch(
             () => []
@@ -256,15 +278,9 @@ export default function PaginaNuevaVentaPOS() {
         ]);
       const activas = respSuc.filter((s) => s.estado === "ACTIVA");
       setSucursales(activas);
-      const tieneEfectivoTienda = respInst.some((i) =>
-        i.nombre.toLowerCase().includes("efectivo tienda")
-      );
       const instPos = respInst.filter((i) => {
-        const nom = i.nombre.trim().toLowerCase();
+        const nom = (i.nombre_pos || i.nombre).trim().toLowerCase();
         if (nom.includes("cuenta por cobrar")) return false;
-        // Las ventas en efectivo en POS entran a "Efectivo Tienda (Por Entregar a Admin)"
-        // y solo pasan a "Efectivo divisas" (Administración) cuando Administración confirma el cierre.
-        if (tieneEfectivoTienda && nom === "efectivo divisas") return false;
         return true;
       });
       setInstrumentos(instPos);
@@ -877,6 +893,7 @@ export default function PaginaNuevaVentaPOS() {
         instrumento_id: Number(p.instrumento_id),
         monto_moneda_origen: Number(p.monto_moneda_origen),
         referencia: p.referencia.trim(),
+        titular: (p.titular || "").trim(),
         parte_pago_serial: p.parte_pago_serial.trim() || null,
         parte_pago_modelo: p.parte_pago_modelo.trim() || null,
       }));
@@ -2500,7 +2517,12 @@ export default function PaginaNuevaVentaPOS() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Referencia"
+                      required={Boolean(inst?.requiere_referencia)}
+                      placeholder={
+                        inst?.requiere_referencia
+                          ? "Referencia *"
+                          : "Referencia (opcional)"
+                      }
                       value={p.referencia}
                       onChange={(e) => {
                         const copia = [...pagos];
@@ -2510,9 +2532,56 @@ export default function PaginaNuevaVentaPOS() {
                         };
                         setPagos(copia);
                       }}
-                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                      className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg border text-xs bg-white ${
+                        inst?.requiere_referencia && !p.referencia.trim()
+                          ? "border-amber-400"
+                          : "border-slate-300"
+                      }`}
                     />
                   </div>
+
+                  {inst?.requiere_titular && (
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nombre del titular que envía el pago *"
+                      value={p.titular || ""}
+                      onChange={(e) => {
+                        const copia = [...pagos];
+                        copia[idx] = {
+                          ...copia[idx],
+                          titular: e.target.value,
+                        };
+                        setPagos(copia);
+                      }}
+                      className={`w-full min-w-0 px-2.5 py-1.5 rounded-lg border text-xs bg-white ${
+                        !(p.titular || "").trim()
+                          ? "border-amber-400"
+                          : "border-slate-300"
+                      }`}
+                    />
+                  )}
+
+                  {inst?.datos_pago_cliente && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#EDF3FA] border border-[#003566]/20 px-2.5 py-1.5">
+                      <span className="text-[11px] text-[#001D3D] truncate">
+                        {inst.datos_pago_cliente}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== "undefined" && navigator.clipboard) {
+                            void navigator.clipboard.writeText(inst.datos_pago_cliente || "");
+                          }
+                          setCopiadoDatosIdx(idx);
+                          setTimeout(() => setCopiadoDatosIdx(null), 2000);
+                        }}
+                        className="shrink-0 px-2 py-1 rounded-md bg-[#003566] hover:bg-[#001D3D] text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        {copiadoDatosIdx === idx ? "¡Copiado!" : "Copiar datos de pago"}
+                      </button>
+                    </div>
+                  )}
 
                   {esCasheaFila && carrito.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-orange-900 bg-white/80 rounded-lg px-2.5 py-1.5 border border-orange-200">
