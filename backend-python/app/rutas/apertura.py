@@ -299,6 +299,7 @@ def estado_apertura(
             "archivo": PLANTILLAS_APERTURA_META["saldos_cajas_bancos"]["archivo"],
             "cargado": "APERTURA_CAJAS_BANCOS" in origenes_asiento
             or "APERTURA_SALDOS" in origenes_asiento
+            or "IMP_SALDOS_CAJAS_BANCOS" in acciones_auditoria
             or total_usd > Decimal("0"),
         },
         {

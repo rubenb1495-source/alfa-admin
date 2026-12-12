@@ -114,6 +114,14 @@ def test_flujo_completo_6_planillas_preview_y_confirmar(entorno):
         assert r_tpl.status_code == 200
         contenido = r_tpl.content
 
+        # Para saldos_cajas_bancos, simular carga de saldo > 0 en la primera fila (plantilla oficial viene en 0.00)
+        if tipo == "saldos_cajas_bancos":
+            wb = load_workbook(io.BytesIO(contenido))
+            wb.active["E3"].value = 100.00
+            buf = io.BytesIO()
+            wb.save(buf)
+            contenido = buf.getvalue()
+
         # Para inventario_componentes, vaciar SKU de la primera fila de datos (fila 3) y verificar SKU auto
         if tipo == "inventario_componentes":
             wb = load_workbook(io.BytesIO(contenido))
