@@ -164,6 +164,41 @@ def es_origen_lead(origen_venta: str | None) -> bool:
     return orig in ORIGENES_DIGITALES_LEAD
 
 
+def tasas_comision_defecto_por_rol(rol: str | None) -> tuple[Decimal, Decimal]:
+    """Devuelve (comision_pasillo_pct, comision_leads_pct) por defecto según rol comercial de Alfa."""
+    r = (rol or "").strip().upper()
+    if r in ("ENCARGADO_TIENDA", "ENCARGADO", "LIDER", "LIDER_VENTAS"):
+        return Decimal("5.00"), Decimal("8.00")
+    if r == "ASESORA":
+        return Decimal("1.00"), Decimal("8.00")
+    return Decimal("0.00"), Decimal("0.00")
+
+
+def normalizar_tasa_liderazgo_entrada(valor: Decimal | float | int | str | None) -> Decimal:
+    """Normaliza comision_liderazgo_pct a fracción decimal Numeric(5,4) (ej. 0.0200 para 2%).
+    Si llega > 1 (ej. 2 o 2.0 en porcentaje), divide entre 100 automáticamente."""
+    if valor is None or valor == "":
+        return Decimal("0.0000")
+    dec = Decimal(str(valor))
+    if dec <= Decimal("0"):
+        return Decimal("0.0000")
+    if dec > Decimal("1"):
+        dec = dec / Decimal("100")
+    if dec > Decimal("1"):
+        dec = Decimal("1.0000")
+    return dec.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
+def obtener_tasa_liderazgo_empleado(usuario: Any) -> Decimal:
+    """Devuelve la fracción decimal de comisión por liderazgo (ej. Decimal('0.0200') = 2%)."""
+    if usuario is None:
+        return Decimal("0.0000")
+    raw = getattr(usuario, "comision_liderazgo_pct", None)
+    if raw is None:
+        return Decimal("0.0000")
+    return normalizar_tasa_liderazgo_entrada(raw)
+
+
 def obtener_tasas_comision_empleado(usuario: Any) -> tuple[Decimal, Decimal]:
     """
     Lee directamente (comision_pasillo_pct, comision_leads_pct) de la ficha del empleado.
@@ -175,12 +210,7 @@ def obtener_tasas_comision_empleado(usuario: Any) -> tuple[Decimal, Decimal]:
     leads = _q2(getattr(usuario, "comision_leads_pct", 0) or 0)
     if pasillo > Decimal("0") or leads > Decimal("0"):
         return pasillo, leads
-    rol = (getattr(usuario, "rol", "") or "").upper()
-    if rol in ("ENCARGADO_TIENDA", "LIDER"):
-        return Decimal("5.00"), Decimal("8.00")
-    if rol in ("ASESORA", "LIDER_VENTAS"):
-        return Decimal("1.00"), Decimal("8.00")
-    return Decimal("0.00"), Decimal("0.00")
+    return tasas_comision_defecto_por_rol(getattr(usuario, "rol", ""))
 
 
 def obtener_porcentaje_comision_venta(usuario: Any, origen_venta: str | None) -> Decimal:

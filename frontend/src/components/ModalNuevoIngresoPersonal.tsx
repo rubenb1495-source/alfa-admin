@@ -42,6 +42,7 @@ export interface DatosInicialesPersonal {
   porcentaje_comision?: number;
   comision_pasillo_pct?: number;
   comision_leads_pct?: number;
+  comision_liderazgo_pct?: number;
   meta_mensual_usd?: number;
   notas_laborales?: string;
 }
@@ -111,6 +112,7 @@ export default function ModalNuevoIngresoPersonal({
   const [porcentajeComision, setPorcentajeComision] = useState("");
   const [comisionPasilloPct, setComisionPasilloPct] = useState("1");
   const [comisionLeadsPct, setComisionLeadsPct] = useState("8");
+  const [comisionLiderazgoPct, setComisionLiderazgoPct] = useState("0");
   const [metaMensual, setMetaMensual] = useState("0");
   const [notasLaborales, setNotasLaborales] = useState("");
 
@@ -155,7 +157,7 @@ export default function ModalNuevoIngresoPersonal({
         : ""
     );
     const rolInit = (d?.rol || "ASESORA").toUpperCase();
-    const defPasillo = rolInit === "ENCARGADO_TIENDA" || rolInit === "LIDER" ? "5" : ["ASESORA", "LIDER_VENTAS"].includes(rolInit) ? "1" : "0";
+    const defPasillo = ["ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(rolInit) ? "5" : rolInit === "ASESORA" ? "1" : "0";
     const defLeads = ["ASESORA", "ENCARGADO_TIENDA", "LIDER", "LIDER_VENTAS"].includes(rolInit) ? "8" : "0";
     setComisionPasilloPct(
       d?.comision_pasillo_pct !== undefined && d?.comision_pasillo_pct !== null
@@ -166,6 +168,10 @@ export default function ModalNuevoIngresoPersonal({
       d?.comision_leads_pct !== undefined && d?.comision_leads_pct !== null
         ? String(d.comision_leads_pct)
         : defLeads
+    );
+    const lidRaw = Number(d?.comision_liderazgo_pct ?? 0);
+    setComisionLiderazgoPct(
+      lidRaw > 0 ? String(lidRaw <= 1 ? Number((lidRaw * 100).toFixed(2)) : lidRaw) : "0"
     );
     setMetaMensual(String(d?.meta_mensual_usd ?? 0));
     setNotasLaborales(d?.notas_laborales || "");
@@ -220,6 +226,7 @@ export default function ModalNuevoIngresoPersonal({
         porcentaje_comision: porcentajeComision.trim() ? Number(porcentajeComision) : null,
         comision_pasillo_pct: Number(comisionPasilloPct) || 0,
         comision_leads_pct: Number(comisionLeadsPct) || 0,
+        comision_liderazgo_pct: (Number(comisionLiderazgoPct) || 0) / 100,
         meta_mensual_usd: Number(metaMensual) || 0,
         notas_laborales: notasLaborales.trim(),
       };
@@ -565,6 +572,21 @@ export default function ModalNuevoIngresoPersonal({
                       value={metaMensual}
                       onChange={(e) => setMetaMensual(e.target.value)}
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003566] focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1 block text-xs font-bold text-[#003566]">
+                      % Comisión Liderazgo (sobre ventas del equipo — ej. 2 para 2%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={comisionLiderazgoPct}
+                      onChange={(e) => setComisionLiderazgoPct(e.target.value)}
+                      placeholder="0"
+                      className="w-full max-w-xs rounded-lg border border-[#003566]/30 bg-white px-3 py-2 text-sm font-bold text-[#003566] focus:border-[#003566] focus:outline-none"
                     />
                   </div>
                 </div>

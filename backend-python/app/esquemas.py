@@ -73,6 +73,7 @@ class UsuarioSalida(BaseModel):
     bonos_fijos_usd: Decimal = Decimal("0")
     comision_pasillo_pct: Decimal = Decimal("0")
     comision_leads_pct: Decimal = Decimal("0")
+    comision_liderazgo_pct: Decimal = Decimal("0.0000")
     fecha_ingreso: date | None = None
     fecha_egreso: date | None = None
     horas_jornada_diaria: Decimal = Decimal("8.00")
@@ -118,6 +119,9 @@ class UsuarioCrearEntrada(BaseModel):
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bonos_fijos_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    comision_pasillo_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_leads_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_liderazgo_pct: Decimal = Field(default=Decimal("0.0000"), ge=Decimal("0"), le=Decimal("100"))
 
     @field_validator("usuario", "correo", "clave", mode="before")
     @classmethod
@@ -166,6 +170,9 @@ class UsuarioActualizarEntrada(BaseModel):
     salario_base_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bono_alimentacion_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     bonos_fijos_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    comision_pasillo_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_leads_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_liderazgo_pct: Decimal = Field(default=Decimal("0.0000"), ge=Decimal("0"), le=Decimal("100"))
 
     @field_validator("usuario", "correo", "clave", mode="before")
     @classmethod

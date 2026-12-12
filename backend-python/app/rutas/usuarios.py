@@ -132,6 +132,16 @@ def crear_usuario(
         if datos.debe_cambiar_clave is not None
         else tiene_acceso
     )
+    from app.servicios.nomina_calculo import (
+        normalizar_tasa_liderazgo_entrada,
+        tasas_comision_defecto_por_rol,
+    )
+
+    def_pasillo, def_leads = tasas_comision_defecto_por_rol(datos.rol.value)
+    pasillo_final = datos.comision_pasillo_pct if datos.comision_pasillo_pct is not None else def_pasillo
+    leads_final = datos.comision_leads_pct if datos.comision_leads_pct is not None else def_leads
+    liderazgo_final = normalizar_tasa_liderazgo_entrada(datos.comision_liderazgo_pct)
+
     nuevo = Usuario(
         nombre=datos.nombre,
         usuario=usuario_acceso,
@@ -150,6 +160,9 @@ def crear_usuario(
         salario_base_usd=datos.salario_base_usd,
         bono_alimentacion_usd=datos.bono_alimentacion_usd,
         bonos_fijos_usd=datos.bonos_fijos_usd,
+        comision_pasillo_pct=pasillo_final,
+        comision_leads_pct=leads_final,
+        comision_liderazgo_pct=liderazgo_final,
         activo=True,
     )
     bd.add(nuevo)
@@ -207,6 +220,17 @@ def actualizar_usuario(
     usuario.equipo_venta_id = datos.equipo_venta_id
     usuario.meta_mensual_usd = datos.meta_mensual_usd
     usuario.tiene_acceso = datos.tiene_acceso
+    usuario.cargo = datos.cargo.strip()
+    usuario.salario_base_usd = datos.salario_base_usd
+    usuario.bono_alimentacion_usd = datos.bono_alimentacion_usd
+    usuario.bonos_fijos_usd = datos.bonos_fijos_usd
+    from app.servicios.nomina_calculo import normalizar_tasa_liderazgo_entrada
+
+    if datos.comision_pasillo_pct is not None:
+        usuario.comision_pasillo_pct = datos.comision_pasillo_pct
+    if datos.comision_leads_pct is not None:
+        usuario.comision_leads_pct = datos.comision_leads_pct
+    usuario.comision_liderazgo_pct = normalizar_tasa_liderazgo_entrada(datos.comision_liderazgo_pct)
 
     if datos.tiene_acceso:
         from sqlalchemy import func as sqla_func

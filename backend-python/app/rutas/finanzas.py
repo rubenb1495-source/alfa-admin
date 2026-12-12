@@ -859,14 +859,18 @@ def calcular_reporte_comisiones(
             st_por_tecnico[c.tecnico_id] = st_por_tecnico.get(c.tecnico_id, Decimal("0")) + com_50
 
     reporte: list[dict[str, Any]] = []
+    todos_asesores_ids = set(ventas_pasillo_por_asesor.keys()) | set(ventas_leads_por_asesor.keys())
+    from app.servicios.nomina_calculo import (
+        obtener_tasa_liderazgo_empleado,
+        obtener_tasas_comision_empleado,
+    )
+
     for uid, u in usuarios_map.items():
         ventas_pasillo = ventas_pasillo_por_asesor.get(uid, Decimal("0"))
         ventas_leads = ventas_leads_por_asesor.get(uid, Decimal("0"))
         ventas_propias = ventas_pasillo + ventas_leads
 
         es_encargado = u.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
-        from app.servicios.nomina_calculo import obtener_tasas_comision_empleado
-
         pct_pasillo, pct_leads = obtener_tasas_comision_empleado(u)
         tasa_pasillo = pct_pasillo / Decimal("100")
         tasa_leads = pct_leads / Decimal("100")
@@ -875,9 +879,22 @@ def calcular_reporte_comisiones(
         com_leads = (ventas_leads * tasa_leads).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         com_ventas_total = com_pasillo + com_leads
 
+        # Comisión de Liderazgo (ej. 2% sobre ventas de los demás asesores, sin duplicar sobre sus propias ventas)
+        tasa_liderazgo = obtener_tasa_liderazgo_empleado(u)
+        base_liderazgo = Decimal("0")
+        com_liderazgo = Decimal("0")
+        if tasa_liderazgo > Decimal("0"):
+            for otro_id in todos_asesores_ids:
+                if otro_id == uid:
+                    continue
+                base_liderazgo += ventas_pasillo_por_asesor.get(otro_id, Decimal("0")) + ventas_leads_por_asesor.get(
+                    otro_id, Decimal("0")
+                )
+            com_liderazgo = (base_liderazgo * tasa_liderazgo).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
         com_servicios = st_por_tecnico.get(uid, Decimal("0"))
         pago_preps = prep_por_tecnico.get(uid, Decimal("0"))
-        total_persona = com_ventas_total + com_servicios + pago_preps
+        total_persona = com_ventas_total + com_liderazgo + com_servicios + pago_preps
 
         if total_persona > 0 or u.rol in (
             RolUsuario.ASESORA.value,
@@ -900,7 +917,10 @@ def calcular_reporte_comisiones(
                     "comision_leads_usd": redondear_usd(com_leads),
                     "ventas_promo_usd": redondear_usd(ventas_propias),
                     "comision_ventas_1_usd": redondear_usd(com_ventas_total),
-                    "comision_lider_05_usd": 0.0,
+                    "porcentaje_liderazgo": float((tasa_liderazgo * Decimal("100")).quantize(Decimal("0.01"))),
+                    "base_liderazgo_usd": redondear_usd(base_liderazgo),
+                    "comision_liderazgo_usd": redondear_usd(com_liderazgo),
+                    "comision_lider_05_usd": redondear_usd(com_liderazgo),
                     "comision_servicios_50_usd": redondear_usd(com_servicios),
                     "pago_preparaciones_usd": redondear_usd(pago_preps),
                     "total_comision_usd": redondear_usd(total_persona),
@@ -1128,10 +1148,14 @@ def obtener_reporte_comisiones_avanzado(
 
     def _asegurar_persona(u: Usuario) -> dict[str, Any]:
         if u.id not in acumulado:
-            from app.servicios.nomina_calculo import obtener_tasas_comision_empleado
+            from app.servicios.nomina_calculo import (
+                obtener_tasa_liderazgo_empleado,
+                obtener_tasas_comision_empleado,
+            )
 
             es_enc = u.rol in (RolUsuario.ENCARGADO_TIENDA.value, RolUsuario.LIDER.value)
             pct_pas_u, pct_lead_u = obtener_tasas_comision_empleado(u)
+            tasa_lid_u = obtener_tasa_liderazgo_empleado(u)
             acumulado[u.id] = {
                 "personal_id": u.id,
                 "nombre": u.nombre,
@@ -1141,12 +1165,15 @@ def obtener_reporte_comisiones_avanzado(
                 "telefono": getattr(u, "telefono", "") or "",
                 "porcentaje_pasillo": float(pct_pas_u),
                 "porcentaje_lead": float(pct_lead_u),
+                "porcentaje_liderazgo": float((tasa_lid_u * Decimal("100")).quantize(Decimal("0.01"))),
                 "cantidad_pasillo": 0,
                 "base_pasillo_usd": Decimal("0"),
                 "comision_pasillo_usd": Decimal("0"),
                 "cantidad_lead": 0,
                 "base_lead_usd": Decimal("0"),
                 "comision_lead_usd": Decimal("0"),
+                "base_liderazgo_usd": Decimal("0"),
+                "comision_liderazgo_usd": Decimal("0"),
                 "pendiente_usd": Decimal("0"),
                 "pagado_usd": Decimal("0"),
                 "total_ventas": 0,
@@ -1225,6 +1252,65 @@ def obtener_reporte_comisiones_avanzado(
             }
         )
 
+    # Calcular Comisión de Liderazgo (ej. 2% sobre ventas de los demás asesores, sin duplicar ventas propias)
+    from app.servicios.nomina_calculo import obtener_tasa_liderazgo_empleado as _tasa_lid_av
+
+    lideres_con_comision = [
+        u for u in usuarios if bool(u.activo) and _tasa_lid_av(u) > Decimal("0")
+    ]
+    if lideres_con_comision:
+        # Base comisionable de todas las ventas del período (sin filtrar por personal_id del líder)
+        q_v_lid = (
+            bd.query(Venta)
+            .options(joinedload(Venta.detalles).joinedload(VentaDetalle.articulo))
+            .filter(
+                Venta.estado.notin_([EstadoVenta.ANULADA.value, EstadoVenta.DEVUELTA.value]),
+                Venta.asesor_id.isnot(None),
+                Venta.fecha >= f_inicio,
+                Venta.fecha <= f_fin,
+            )
+        )
+        if sucursal_id is not None:
+            q_v_lid = q_v_lid.filter(Venta.sucursal_id == sucursal_id)
+        if origen_norm is not None:
+            q_v_lid = q_v_lid.filter(Venta.origen_venta == origen_norm)
+        if estado_com_norm in (EstadoComision.PENDIENTE.value, EstadoComision.PAGADA.value):
+            q_v_lid = q_v_lid.filter(Venta.estado_comision == estado_com_norm)
+        ventas_para_lid = q_v_lid.all()
+
+        base_por_asesor_lid: dict[int, Decimal] = {}
+        for vl in ventas_para_lid:
+            if vl.asesor_id is None:
+                continue
+            if not vl.detalles:
+                bp = vl.total_promo_usd or Decimal("0")
+            else:
+                bp = Decimal("0")
+                for det in vl.detalles:
+                    if not (det.articulo is not None and det.articulo.tipo == TipoArticulo.SERVICIO.value):
+                        bp += det.precio_promo_usd * Decimal(det.cantidad)
+            if bp > 0:
+                base_por_asesor_lid[vl.asesor_id] = base_por_asesor_lid.get(vl.asesor_id, Decimal("0")) + bp
+
+        for lid_u in lideres_con_comision:
+            if personal_id is not None and lid_u.id != personal_id:
+                continue
+            if not _coincide_rol(lid_u.rol):
+                continue
+            base_lid = sum(
+                (val for aid, val in base_por_asesor_lid.items() if aid != lid_u.id),
+                Decimal("0"),
+            )
+            if base_lid <= 0:
+                continue
+            tasa_lid = _tasa_lid_av(lid_u)
+            com_lid = (base_lid * tasa_lid).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            acc_lid = _asegurar_persona(lid_u)
+            acc_lid["base_liderazgo_usd"] = base_lid
+            acc_lid["comision_liderazgo_usd"] = com_lid
+            acc_lid["pendiente_usd"] += com_lid
+            acc_lid["total_comision_usd"] += com_lid
+
     por_persona_lista = sorted(
         acumulado.values(),
         key=lambda x: (-float(x["pendiente_usd"]), -float(x["total_comision_usd"]), x["nombre"]),
@@ -1239,12 +1325,15 @@ def obtener_reporte_comisiones_avanzado(
             "telefono": p["telefono"],
             "porcentaje_pasillo": p["porcentaje_pasillo"],
             "porcentaje_lead": p["porcentaje_lead"],
+            "porcentaje_liderazgo": p["porcentaje_liderazgo"],
             "cantidad_pasillo": p["cantidad_pasillo"],
             "base_pasillo_usd": redondear_usd(p["base_pasillo_usd"]),
             "comision_pasillo_usd": redondear_usd(p["comision_pasillo_usd"]),
             "cantidad_lead": p["cantidad_lead"],
             "base_lead_usd": redondear_usd(p["base_lead_usd"]),
             "comision_lead_usd": redondear_usd(p["comision_lead_usd"]),
+            "base_liderazgo_usd": redondear_usd(p["base_liderazgo_usd"]),
+            "comision_liderazgo_usd": redondear_usd(p["comision_liderazgo_usd"]),
             "pendiente_usd": redondear_usd(p["pendiente_usd"]),
             "pagado_usd": redondear_usd(p["pagado_usd"]),
             "total_ventas": p["total_ventas"],
@@ -1260,9 +1349,10 @@ def obtener_reporte_comisiones_avanzado(
     )
     pasillo_gen = sum((p["comision_pasillo_usd"] for p in por_persona_lista), Decimal("0"))
     lead_gen = sum((p["comision_lead_usd"] for p in por_persona_lista), Decimal("0"))
+    liderazgo_gen = sum((p["comision_liderazgo_usd"] for p in por_persona_lista), Decimal("0"))
     pendiente_gen = sum((p["pendiente_usd"] for p in por_persona_lista), Decimal("0"))
     pagado_gen = sum((p["pagado_usd"] for p in por_persona_lista), Decimal("0"))
-    total_com_gen = pasillo_gen + lead_gen
+    total_com_gen = pasillo_gen + lead_gen + liderazgo_gen
 
     ultima_tasa = bd.query(TasaDiaria).order_by(TasaDiaria.fecha.desc()).first()
     tasa_bcv_ref = float(ultima_tasa.tasa_bcv) if ultima_tasa and ultima_tasa.tasa_bcv > 0 else None
@@ -1277,6 +1367,7 @@ def obtener_reporte_comisiones_avanzado(
             "volumen_promo_usd": redondear_usd(vol_promo_gen),
             "pasillo_usd": redondear_usd(pasillo_gen),
             "lead_usd": redondear_usd(lead_gen),
+            "liderazgo_usd": redondear_usd(liderazgo_gen),
             "pendiente_usd": redondear_usd(pendiente_gen),
             "pagado_usd": redondear_usd(pagado_gen),
             "total_comisiones_usd": redondear_usd(total_com_gen),

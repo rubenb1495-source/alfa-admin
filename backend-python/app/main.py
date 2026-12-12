@@ -237,6 +237,7 @@ def asegurar_columnas_compatibles() -> None:
             ("porcentaje_comision", "NUMERIC(6, 2) NOT NULL DEFAULT 0"),
             ("comision_pasillo_pct", "NUMERIC(5, 2) NOT NULL DEFAULT 0.00"),
             ("comision_leads_pct", "NUMERIC(5, 2) NOT NULL DEFAULT 0.00"),
+            ("comision_liderazgo_pct", "NUMERIC(5, 4) NOT NULL DEFAULT 0.0000"),
             ("notas_laborales", "TEXT NOT NULL DEFAULT ''"),
         ]
         for nombre_col, ddl_col in nuevas_usuarios:

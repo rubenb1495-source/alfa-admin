@@ -70,6 +70,10 @@ interface AsesorResumen {
   meta_usd: number;
   cumplimiento_pct: number;
   faltante_usd: number;
+  comision_propia_usd?: number;
+  porcentaje_liderazgo?: number;
+  base_liderazgo_usd?: number;
+  comision_liderazgo_usd?: number;
   comision_usd: number;
   ventas_pasillo: number;
   ventas_lead: number;
@@ -923,7 +927,17 @@ export default function PaginaVentasEnVivo() {
                               </span>
                             </td>
                             <td className="px-4 py-2.5 font-bold">
-                              {formatearUsd(a.comision_usd)}
+                              <span>{formatearUsd(a.comision_usd)}</span>
+                              {(a.comision_liderazgo_usd || 0) > 0 && (
+                                <span
+                                  className={`block text-[10px] font-semibold ${
+                                    modoTv ? "text-indigo-300" : "text-indigo-700"
+                                  }`}
+                                >
+                                  Propia {formatearUsd(a.comision_propia_usd || 0)} + Lid.{" "}
+                                  {a.porcentaje_liderazgo || 2}% ({formatearUsd(a.comision_liderazgo_usd || 0)})
+                                </span>
+                              )}
                             </td>
                           </tr>
                         ))}

@@ -1493,6 +1493,7 @@ def listar_personal_pago_rapido(
                 "sueldo_total_mensual_usd": _r2(sal + alim + fijos),
                 "comision_pasillo_pct": float(getattr(u, "comision_pasillo_pct", 0) or 0),
                 "comision_leads_pct": float(getattr(u, "comision_leads_pct", 0) or 0),
+                "comision_liderazgo_pct": float(getattr(u, "comision_liderazgo_pct", 0) or 0),
                 "quincena_sugerida_usd": _r2(quincena_sug),
                 "saldo_prestamos_adelantos_usd": _r2(saldo_deudas),
                 "deudas_pendientes": [
@@ -1997,6 +1998,7 @@ class NuevoIngresoPersonalEntrada(BaseModel):
     porcentaje_comision: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
     comision_pasillo_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
     comision_leads_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    comision_liderazgo_pct: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
     meta_mensual_usd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notas_laborales: str = Field(default="", max_length=1000)
 
@@ -2095,6 +2097,10 @@ def registrar_nuevo_ingreso_unificado(
         u.comision_pasillo_pct = _q2(datos.comision_pasillo_pct)
     if datos.comision_leads_pct is not None:
         u.comision_leads_pct = _q2(datos.comision_leads_pct)
+    if datos.comision_liderazgo_pct is not None:
+        from app.servicios.nomina_calculo import normalizar_tasa_liderazgo_entrada
+
+        u.comision_liderazgo_pct = normalizar_tasa_liderazgo_entrada(datos.comision_liderazgo_pct)
     u.meta_mensual_usd = _q2(datos.meta_mensual_usd)
     u.notas_laborales = datos.notas_laborales.strip()
     u.activo = True
@@ -2134,6 +2140,7 @@ def registrar_nuevo_ingreso_unificado(
         "sueldo_base_usd": _r2(u.salario_base_usd),
         "comision_pasillo_pct": float(u.comision_pasillo_pct or 0),
         "comision_leads_pct": float(u.comision_leads_pct or 0),
+        "comision_liderazgo_pct": float(getattr(u, "comision_liderazgo_pct", 0) or 0),
         "esquema_comision": u.esquema_comision,
         "porcentaje_comision": float(u.porcentaje_comision),
     }
@@ -2264,6 +2271,7 @@ def obtener_ficha_integral_empleado(
             "quincena_base_usd": _r2(total_mensual / Decimal("2")),
             "comision_pasillo_pct": float(getattr(emp, "comision_pasillo_pct", 0) or 0),
             "comision_leads_pct": float(getattr(emp, "comision_leads_pct", 0) or 0),
+            "comision_liderazgo_pct": float(getattr(emp, "comision_liderazgo_pct", 0) or 0),
             "esquema_comision": emp.esquema_comision or _esquema_comision_por_defecto(emp.rol)[0],
             "porcentaje_comision": float(emp.porcentaje_comision or 0),
             "meta_mensual_usd": _r2(Decimal(emp.meta_mensual_usd or 0)),

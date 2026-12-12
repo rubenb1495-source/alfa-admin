@@ -281,12 +281,15 @@ export interface ComisionPorPersonaReporte {
   telefono: string;
   porcentaje_pasillo: number;
   porcentaje_lead: number;
+  porcentaje_liderazgo?: number;
   cantidad_pasillo: number;
   base_pasillo_usd: number;
   comision_pasillo_usd: number;
   cantidad_lead: number;
   base_lead_usd: number;
   comision_lead_usd: number;
+  base_liderazgo_usd?: number;
+  comision_liderazgo_usd?: number;
   pendiente_usd: number;
   pagado_usd: number;
   total_ventas: number;

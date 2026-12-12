@@ -79,17 +79,10 @@ def _asegurar_equipos_base(bd: Session) -> list[EquipoVenta]:
 def _porcentaje_comision_venta(asesor: Usuario | None, origen_venta: str) -> Decimal:
     if asesor is None:
         return Decimal("0")
-    if (origen_venta or "").upper() == OrigenVenta.LEAD.value:
-        return Decimal("0.08")
-    if asesor.rol in (
-        RolUsuario.ENCARGADO_TIENDA.value,
-        RolUsuario.LIDER.value,
-        RolUsuario.LIDER_VENTAS.value,
-    ):
-        return Decimal("0.05")
-    if asesor.rol == RolUsuario.ASESORA.value:
-        return Decimal("0.01")
-    return Decimal("0")
+    from app.servicios.nomina_calculo import obtener_porcentaje_comision_venta
+
+    pct_100 = obtener_porcentaje_comision_venta(asesor, origen_venta)
+    return (pct_100 / Decimal("100")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
 def _hora_caracas_dt(dt: datetime | None) -> tuple[str, str]:
@@ -546,12 +539,68 @@ def _calcular_datos_ventas_vivo(
             }
         )
 
+    # Calcular Comisión de Liderazgo (ej. 2% sobre ventas de los demás asesores, sin duplicar sobre ventas propias)
+    from app.servicios.nomina_calculo import obtener_tasa_liderazgo_empleado
+
+    lideres_activos = [
+        u
+        for u in bd.query(Usuario).options(joinedload(Usuario.equipo_venta), joinedload(Usuario.sucursal)).filter(Usuario.activo.is_(True)).all()
+        if obtener_tasa_liderazgo_empleado(u) > Decimal("0")
+    ]
+    base_com_por_asesor: dict[int, Decimal] = {}
+    for v in ventas_filtradas:
+        if v.asesor_id is None:
+            continue
+        v_p = _q2(v.total_promo_usd or 0)
+        b_c = Decimal("0")
+        for d in v.detalles:
+            es_s = d.articulo is not None and d.articulo.tipo == TipoArticulo.SERVICIO.value
+            if not es_s:
+                p_u = Decimal(d.precio_pactado_usd) if d.precio_pactado_usd is not None else Decimal(d.precio_promo_usd or 0)
+                b_c += p_u * int(d.cantidad or 1)
+        if b_c == Decimal("0") and v_p > 0:
+            b_c = v_p
+        if b_c > 0:
+            base_com_por_asesor[v.asesor_id] = base_com_por_asesor.get(v.asesor_id, Decimal("0")) + b_c
+
+    liderazgo_por_uid: dict[int, tuple[Decimal, Decimal, Decimal]] = {}
+    for lid in lideres_activos:
+        tasa_lid = obtener_tasa_liderazgo_empleado(lid)
+        base_lid = sum(
+            (val for aid_o, val in base_com_por_asesor.items() if aid_o != lid.id),
+            Decimal("0"),
+        )
+        com_lid = _q2(base_lid * tasa_lid) if base_lid > 0 else Decimal("0")
+        liderazgo_por_uid[lid.id] = (tasa_lid, base_lid, com_lid)
+        if com_lid > 0:
+            total_comisiones += com_lid
+            if lid.id not in asesor_stats:
+                asesor_stats[lid.id] = {
+                    "asesor_id": lid.id,
+                    "nombre": lid.nombre,
+                    "rol": lid.rol,
+                    "equipo_id": lid.equipo_venta_id,
+                    "equipo_nombre": lid.equipo_venta.nombre if lid.equipo_venta else "Sin Equipo",
+                    "sucursal_id": lid.sucursal_id,
+                    "sucursal_nombre": lid.sucursal.nombre if lid.sucursal else "Tienda",
+                    "cantidad_ventas": 0,
+                    "unidades": 0,
+                    "vendido_usd": Decimal("0"),
+                    "meta_usd": Decimal(getattr(lid, "meta_mensual_usd", 0) or 0) if not es_vista_hoy else Decimal("0"),
+                    "comision_usd": Decimal("0"),
+                    "ventas_pasillo": 0,
+                    "ventas_lead": 0,
+                }
+
     asesores_out: list[dict[str, Any]] = []
     for st_a in sorted(asesor_stats.values(), key=lambda x: (-float(x["vendido_usd"]), x["nombre"])):
         meta_a = st_a["meta_usd"]
         vend_a = st_a["vendido_usd"]
         cump_a = float(_q2((vend_a / meta_a) * Decimal("100"))) if meta_a > 0 else 0.0
         falt_a = max(Decimal("0"), meta_a - vend_a)
+        tasa_l, base_l, com_l = liderazgo_por_uid.get(st_a["asesor_id"], (Decimal("0"), Decimal("0"), Decimal("0")))
+        com_propia = st_a["comision_usd"]
+        com_total_a = com_propia + com_l
         asesores_out.append(
             {
                 "asesor_id": st_a["asesor_id"],
@@ -567,7 +616,11 @@ def _calcular_datos_ventas_vivo(
                 "meta_usd": _r2(meta_a),
                 "cumplimiento_pct": cump_a,
                 "faltante_usd": _r2(falt_a),
-                "comision_usd": _r2(st_a["comision_usd"]),
+                "comision_propia_usd": _r2(com_propia),
+                "porcentaje_liderazgo": float((tasa_l * Decimal("100")).quantize(Decimal("0.01"))),
+                "base_liderazgo_usd": _r2(base_l),
+                "comision_liderazgo_usd": _r2(com_l),
+                "comision_usd": _r2(com_total_a),
                 "ventas_pasillo": st_a["ventas_pasillo"],
                 "ventas_lead": st_a["ventas_lead"],
             }
@@ -728,6 +781,8 @@ def descargar_reporte_excel_ventas_comisiones(
             "Vendido USD",
             "Meta USD",
             "% Cumplimiento",
+            "Comisión Propia USD",
+            "Comisión Liderazgo USD",
             "Total Comisiones USD",
         ]
     )
@@ -742,6 +797,8 @@ def descargar_reporte_excel_ventas_comisiones(
                 a["vendido_usd"],
                 a["meta_usd"],
                 round(a["cumplimiento_pct"] / 100.0, 4),
+                a.get("comision_propia_usd", a["comision_usd"]),
+                a.get("comision_liderazgo_usd", 0.0),
                 a["comision_usd"],
             ]
         )
@@ -750,7 +807,9 @@ def descargar_reporte_excel_ventas_comisiones(
         row[6].number_format = "$#,##0.00"
         row[7].number_format = "0.0%"
         row[8].number_format = "$#,##0.00"
-    _estilizar_hoja(ws2, [24, 16, 18, 10, 10, 16, 16, 16, 20])
+        row[9].number_format = "$#,##0.00"
+        row[10].number_format = "$#,##0.00"
+    _estilizar_hoja(ws2, [24, 16, 18, 10, 10, 16, 16, 16, 18, 20, 20])
 
     # Pestaña 3: Resumen_Equipos
     ws3 = wb.create_sheet("Resumen_Equipos")

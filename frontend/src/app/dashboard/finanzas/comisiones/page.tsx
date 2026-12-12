@@ -692,14 +692,16 @@ export default function PaginaComisionesYCierre() {
                                 </p>
                                 <span
                                   className={`px-1.5 py-0.5 rounded-md font-bold text-[10px] ${
-                                    p.es_encargado
+                                    p.es_encargado || p.rol === "LIDER_VENTAS"
                                       ? "bg-[#EDF3FA] text-[#003566]"
                                       : "bg-slate-100 text-slate-600"
                                   }`}
                                 >
-                                  {p.es_encargado
-                                    ? "Encargado 5%/8%"
-                                    : "Asesor 1%/8%"}
+                                  {p.rol === "LIDER_VENTAS"
+                                    ? `Líder ${p.porcentaje_pasillo}%/${p.porcentaje_lead}%${(p.porcentaje_liderazgo || 0) > 0 ? ` + ${p.porcentaje_liderazgo}% Eq.` : ""}`
+                                    : p.es_encargado
+                                      ? `Encargado ${p.porcentaje_pasillo}%/${p.porcentaje_lead}%`
+                                      : `Asesor ${p.porcentaje_pasillo}%/${p.porcentaje_lead}%`}
                                 </span>
                                 {p.modalidad === "ONLINE" && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[10px] font-semibold">
@@ -721,6 +723,12 @@ export default function PaginaComisionesYCierre() {
                                 L: {p.cantidad_lead} (
                                 {formatearUsd(p.comision_lead_usd)})
                               </p>
+                              {(p.comision_liderazgo_usd || 0) > 0 && (
+                                <p className="text-indigo-700 font-bold">
+                                  Lid. ({p.porcentaje_liderazgo || 2}% Eq.):{" "}
+                                  {formatearUsd(p.comision_liderazgo_usd || 0)}
+                                </p>
+                              )}
                             </td>
                             <td className="px-4 py-3 text-right font-black text-amber-700 cifra-tabular">
                               {formatearUsd(p.pendiente_usd)}
